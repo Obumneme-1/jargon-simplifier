@@ -1,1 +1,1 @@
-{ "research": { "enabled": false, "docsRequired": false }, "providers": { "pair": ["opencode", "opencode"], "modelOverrides": { "opencode-cli": "nvidia/minimaxai/minimax-m3.1-flash" } } }
+{ "research": { "enabled": false, "docsRequired": false }, "providers": { "pair": ["opencode", "opencode"], "turnTimeoutMs": 3600000, "textTimeoutMs": 3600000, "modelOverrides": { "opencode-cli": "nvidia/minimaxai/minimax-m3.1-flash" } } }
