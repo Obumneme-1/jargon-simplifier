@@ -1,1 +1,1 @@
-{ "research": { "enabled": false, "docsRequired": false }, "providers": { "pair": ["opencode", "opencode"], "modelOverrides": { "opencode-cli": "nvidia/z-ai/glm-5.3-flash" } } }
+{ "research": { "enabled": false, "docsRequired": false }, "providers": { "pair": ["opencode", "opencode"], "modelOverrides": { "opencode-cli": "nvidia/minimaxai/minimax-m3.1-flash" } } }
