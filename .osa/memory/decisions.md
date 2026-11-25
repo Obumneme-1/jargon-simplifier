@@ -24,3 +24,28 @@ Choices made on this project and why. One fact per line. Written by OSA from eac
 - Out of scope: Chrome extensions for other browsers, mobile applications, or native desktop applications. _(run f2a47dae, 2026-11-25)_
 - Out of scope: Whole-page translation, summarization, rewriting, text-to-speech, or other features beyond explaining individual words. _(run f2a47dae, 2026-11-25)_
 - Out of scope: Manual editing or deleting glossary entries. _(run f2a47dae, 2026-11-25)_
+- Accepted risky assumption: The rebuild retains the current Jargon Simplifier behavior: scanning visible page text for jargon, underlining matches, showing plain-language explanations and real-life comparisons, saving lookups to a glossary, tracking known words, and providing s... _(run f96e3ca6, 2026-11-25)_
+- Accepted risky assumption: extension/extension/ is the final loadable artifact, while extension/src/ and its build script are implementation inputs that may also be changed to produce that artifact. _(run f96e3ca6, 2026-11-25)_
+- Accepted risky assumption: The phrase "NVIDIA API" means NVIDIA's OpenAI-compatible service at http<path> with a host permission of http<path> _(run f96e3ca6, 2026-11-25)_
+- Accepted risky assumption: The NVIDIA request uses OpenAI-style chat-completions JSON with model, messages, and temperature fields, bearer authentication, and a user-supplied API key. _(run f96e3ca6, 2026-11-25)_
+- Accepted risky assumption: The API key, settings, known terms, and glossary records remain in chrome.storage.local; no extension-owned backend or synchronization service is introduced. _(run f96e3ca6, 2026-11-25)_
+- Accepted risky assumption: Jargon scanning sends visible page text to NVIDIA, while an individual lookup sends the selected term and surrounding context, matching the existing product behavior. _(run f96e3ca6, 2026-11-25)_
+- Accepted risky assumption: Alternative AI providers, configurable endpoints, and models other than nemotron-3-ultra are excluded from this rebuild because the request specifically names NVIDIA and that model. _(run f96e3ca6, 2026-11-25)_
+- Accepted risky assumption: The color mapping is #F8FAFC for the primary light background, #1E293B for primary text and dark surfaces, and #0F766E for actions and accents, applied to the main extension UI and injected content UI. _(run f96e3ca6, 2026-11-25)_
+- Accepted risky assumption: The message-listener requirement is applied to every runtime onMessage listener retained in the rebuild, including any content-script listener. _(run f96e3ca6, 2026-11-25)_
+- Accepted risky assumption: The fetch-location rule governs production code, so test files may stub fetch without violating the background-only network boundary. _(run f96e3ca6, 2026-11-25)_
+- Accepted risky assumption: Verification will use static source and manifest inspection plus mocked NVIDIA requests, so no live API credential is needed. _(run f96e3ca6, 2026-11-25)_
+- Architecture: kept the planned architecture -- The planned architecture keeps the locked PRD’s required NVIDIA boundary intact while also giving persistent domain state one authoritative owner, reducing races and making storage mutations, validation, and synchronization easier... _(run f96e3ca6, 2026-11-25)_
+- Spec decision: One build phase is sufficient for this bounded rebuild; the mandated third-agent review is not counted as a build phase. _(run f96e3ca6, 2026-11-25)_
+- Spec decision: `extension/extension/` will be a committed, generated Chrome-loadable artifact built from `extension/manifest.json` and `extension/src/`. _(run f96e3ca6, 2026-11-25)_
+- Spec decision: “NVIDIA API” resolves to `http<path>`, with the sole NVIDIA host pattern `http<path>`. _(run f96e3ca6, 2026-11-25)_
+- Spec decision: The NVIDIA boundary will use the OpenAI-compatible chat-completions schema with `model`, `messages`, and `temperature`, bearer authentication, and the user-supplied API key. _(run f96e3ca6, 2026-11-25)_
+- Spec decision: The model identifier will be exactly `nemotron-3-ultra`; no vendor-prefixed alias or configurable model will be accepted. _(run f96e3ca6, 2026-11-25)_
+- Spec decision: The provider, endpoint, and model will be fixed in production code; only the API key and explanation level will be user-configurable. _(run f96e3ca6, 2026-11-25)_
+- Spec decision: The retained explanation levels are `very simple`, `simple`, and `normal`, with `simple` as the default. _(run f96e3ca6, 2026-11-25)_
+- Spec decision: “Extension action” means the user invoking the toolbar popup’s Scan action, which sends the scan request to the background service worker. _(run f96e3ca6, 2026-11-25)_
+- Out of scope: Production network requests from content scripts, popup pages, settings pages, glossary pages, or welcome pages. _(run f96e3ca6, 2026-11-25)_
+- Out of scope: Inline JavaScript in extension HTML. _(run f96e3ca6, 2026-11-25)_
+- Out of scope: ES module syntax or module loading for content scripts. _(run f96e3ca6, 2026-11-25)_
+- Out of scope: Alternative AI providers, endpoints, or models in this rebuild. _(run f96e3ca6, 2026-11-25)_
+- Out of scope: A hosted backend, account system, cloud persistence, or cross-device synchronization. _(run f96e3ca6, 2026-11-25)_
