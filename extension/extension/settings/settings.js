@@ -42,7 +42,7 @@
 
       elements.explanationLevel.value = settings.explanationLevel || 'simple';
       elements.endpointUrl.value = settings.endpointUrl || 'https://integrate.api.nvidia.com/v1';
-      elements.modelName.value = settings.modelName || 'nvidia/nemotron-3-ultra-550b-a55b';
+      elements.modelName.value = settings.modelName || 'nemotron-3-ultra';
       elements.apiKey.value = apiKey;
     } catch (error) {
       showStatus('Failed to load settings: ' + (error instanceof Error ? error.message : String(error)), true);

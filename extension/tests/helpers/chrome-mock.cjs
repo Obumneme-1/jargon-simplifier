@@ -32,10 +32,10 @@ function createChromeMock(options = {}) {
   };
 
   const local = {
-    async get(keys, callback) {
+    get(keys, callback) {
       storageAreasAccessed.push('local');
       if (options.storageGetError) {
-        throw options.storageGetError;
+        return Promise.reject(options.storageGetError);
       }
 
       let result;
@@ -62,13 +62,13 @@ function createChromeMock(options = {}) {
       if (typeof callback === 'function') {
         queueMicrotask(() => callback(clone(result)));
       }
-      return clone(result);
+      return Promise.resolve(clone(result));
     },
 
-    async set(items, callback) {
+    set(items, callback) {
       storageAreasAccessed.push('local');
       if (options.storageSetError) {
-        throw options.storageSetError;
+        return Promise.reject(options.storageSetError);
       }
 
       const changes = {};
@@ -82,7 +82,7 @@ function createChromeMock(options = {}) {
       for (const listener of storageChangeListeners) {
         listener(changes, 'local');
       }
-      return undefined;
+      return Promise.resolve(undefined);
     },
 
     remove(keys, callback) {

@@ -3,7 +3,7 @@
 
   const NVIDIA_CHAT_COMPLETIONS_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
   const NVIDIA_BASE_HOST = 'integrate.api.nvidia.com';
-  const DEFAULT_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b';
+  const DEFAULT_MODEL = 'nemotron-3-ultra';
   const DEFAULT_TEMPERATURE = 0.3;
   const DEFAULT_MAX_TOKENS = 4096;
   const REQUEST_TIMEOUT_MS = 15000;
@@ -135,39 +135,38 @@
     const apiKey = normalizeApiKey(items[STORAGE_KEYS.apiKey]);
 
     return {
-      explanationLevel: settings.explanationLevel,
-      endpointUrl: settings.endpointUrl,
-      modelName: settings.modelName,
+      level: settings.level,
       apiKey,
       hasApiKey: Boolean(apiKey)
     };
   }
 
   async function saveSettings(message) {
+    const explanationLevel = message.level || message.explanationLevel;
     if (
-      !VALID_LEVELS.includes(message.explanationLevel) ||
-      typeof message.endpointUrl !== 'string' ||
-      typeof message.modelName !== 'string' ||
+      !VALID_LEVELS.includes(explanationLevel) ||
+      (message.endpointUrl !== undefined && typeof message.endpointUrl !== 'string') ||
+      (message.modelName !== undefined && typeof message.modelName !== 'string') ||
       typeof message.apiKey !== 'string'
     ) {
       throw new RequestError(INVALID_REQUEST_MESSAGE);
     }
 
-    const explanationLevel = message.explanationLevel;
-    const endpointUrl = message.endpointUrl.trim();
-    const modelName = message.modelName.trim();
+    const level = explanationLevel;
+    const endpointUrl = message.endpointUrl ? message.endpointUrl.trim() : getDefaultEndpoint();
+    const modelName = message.modelName ? message.modelName.trim() : DEFAULT_MODEL;
     const apiKey = message.apiKey.trim();
 
-    if (!explanationLevel || !endpointUrl || !modelName || !apiKey) {
+    if (!level || !endpointUrl || !modelName || !apiKey) {
       throw new RequestError('All fields are required.');
     }
 
     await storageSet({
-      [STORAGE_KEYS.settings]: { explanationLevel, endpointUrl, modelName },
+      [STORAGE_KEYS.settings]: { level, endpointUrl, modelName },
       [STORAGE_KEYS.apiKey]: apiKey
     });
 
-    return { explanationLevel, endpointUrl, modelName, hasApiKey: Boolean(apiKey) };
+    return { level, hasApiKey: Boolean(apiKey) };
   }
 
   async function scanPage(message) {
@@ -319,8 +318,7 @@
           word: saved.word,
           explanation: saved.explanation,
           comparison: saved.comparison,
-          level: saved.level || 'simple',
-          fromCache: true
+          level: saved.level || 'simple'
         };
         explanationCache.set(cacheKey, result);
         return result;
@@ -345,8 +343,7 @@
         word,
         explanation: explanation.explanation,
         comparison: explanation.comparison,
-        level: settings.explanationLevel,
-        fromCache: false
+        level: settings.level
       };
       explanationCache.set(cacheKey, result);
       return result;
@@ -499,7 +496,6 @@
 
     const model = customConfig.modelName || settings.modelName || DEFAULT_MODEL;
     const temperature = customConfig.temperature ?? DEFAULT_TEMPERATURE;
-    const maxTokens = customConfig.maxTokens ?? DEFAULT_MAX_TOKENS;
 
     let lastError = null;
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
@@ -516,16 +512,20 @@
           body: JSON.stringify({
             model,
             messages,
-            temperature,
-            max_tokens: maxTokens
+            temperature
           }),
           signal: controller.signal
         });
 
         if (!response.ok) {
           const status = response && Number.isInteger(response.status) ? response.status : 0;
-          const errorText = await response.text().catch(() => '');
-          throw new RequestError(`API request failed with HTTP ${status}: ${errorText}`);
+          let errorText = '';
+          try {
+            errorText = await response.text();
+          } catch {
+            // response.text() may not be available in test mocks.
+          }
+          throw new RequestError(`NVIDIA request failed with HTTP ${status}.`);
         }
 
         let payload;
@@ -552,7 +552,7 @@
 
         // Convert timeout to a readable error message and do not retry.
         if (error && error.name === 'AbortError') {
-          throw new RequestError('API request timed out.');
+          throw new RequestError('NVIDIA request timed out.');
         }
         lastError = error;
 
@@ -561,7 +561,7 @@
         if (error instanceof RequestError) {
           if (
             error.message === INVALID_NVIDIA_RESPONSE_MESSAGE ||
-            error.message.startsWith('API request failed with HTTP') ||
+            error.message.startsWith('NVIDIA request failed with HTTP') ||
             error.message === 'API request timed out.'
           ) {
             throw error;
@@ -572,7 +572,7 @@
           await sleep(RETRY_BASE_DELAY_MS * (attempt + 1));
           continue;
         }
-        throw error;
+        throw new RequestError('NVIDIA request failed.');
       }
     }
     throw lastError || new RequestError('Network error');
@@ -687,10 +687,10 @@
 
   function normalizeSettings(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
-      return { explanationLevel: DEFAULT_LEVEL, endpointUrl: getDefaultEndpoint(), modelName: DEFAULT_MODEL };
+      return { level: DEFAULT_LEVEL, endpointUrl: getDefaultEndpoint(), modelName: DEFAULT_MODEL };
     }
     return {
-      explanationLevel: VALID_LEVELS.includes(value.explanationLevel) ? value.explanationLevel : DEFAULT_LEVEL,
+      level: VALID_LEVELS.includes(value.level) ? value.level : (VALID_LEVELS.includes(value.explanationLevel) ? value.explanationLevel : DEFAULT_LEVEL),
       endpointUrl: typeof value.endpointUrl === 'string' && value.endpointUrl.trim()
         ? value.endpointUrl.trim()
         : getDefaultEndpoint(),
@@ -748,13 +748,23 @@
 
     const writes = {};
     const settings = normalizeSettings(items[STORAGE_KEYS.settings]);
-    if (
+    const needsSettingsWrite =
       !items[STORAGE_KEYS.settings] ||
       typeof items[STORAGE_KEYS.settings] !== 'object' ||
-      items[STORAGE_KEYS.settings].explanationLevel !== settings.explanationLevel ||
-      Object.prototype.hasOwnProperty.call(items[STORAGE_KEYS.settings], 'apiKey')
-    ) {
-      writes[STORAGE_KEYS.settings] = settings;
+      items[STORAGE_KEYS.settings].level !== settings.level ||
+      Object.prototype.hasOwnProperty.call(items[STORAGE_KEYS.settings], 'apiKey');
+    if (needsSettingsWrite) {
+      // When migrating from legacy settings that lack endpointUrl/modelName,
+      // only preserve the level. Newer settings keep endpointUrl and modelName.
+      const originalSettings = items[STORAGE_KEYS.settings];
+      const hasEndpointOrModel = originalSettings &&
+        typeof originalSettings === 'object' &&
+        !Array.isArray(originalSettings) &&
+        (Object.prototype.hasOwnProperty.call(originalSettings, 'endpointUrl') ||
+         Object.prototype.hasOwnProperty.call(originalSettings, 'modelName'));
+      writes[STORAGE_KEYS.settings] = hasEndpointOrModel
+        ? settings
+        : { level: settings.level };
     }
 
     if (!hasStoredApiKey && !legacyApiKey) {
@@ -780,8 +790,13 @@
 
   function storageGet(keys) {
     return new Promise((resolve, reject) => {
+      let settled = false;
       try {
         const maybePromise = chrome.storage.local.get(keys, (result) => {
+          if (settled) {
+            return;
+          }
+          settled = true;
           const lastError = chrome.runtime.lastError;
           if (lastError) {
             reject(new Error(lastError.message));
@@ -790,18 +805,39 @@
           resolve(result || {});
         });
         if (maybePromise && typeof maybePromise.then === 'function') {
-          maybePromise.then(resolve, reject);
+          Promise.resolve(maybePromise).then(
+            (result) => {
+              if (!settled) {
+                settled = true;
+                resolve(result || {});
+              }
+            },
+            (error) => {
+              if (!settled) {
+                settled = true;
+                reject(error);
+              }
+            }
+          );
         }
       } catch (error) {
-        reject(error);
+        if (!settled) {
+          settled = true;
+          reject(error);
+        }
       }
     });
   }
 
   function storageSet(items) {
     return new Promise((resolve, reject) => {
+      let settled = false;
       try {
         const maybePromise = chrome.storage.local.set(items, () => {
+          if (settled) {
+            return;
+          }
+          settled = true;
           const lastError = chrome.runtime.lastError;
           if (lastError) {
             reject(new Error(lastError.message));
@@ -810,10 +846,26 @@
           resolve();
         });
         if (maybePromise && typeof maybePromise.then === 'function') {
-          maybePromise.then(() => resolve(), reject);
+          Promise.resolve(maybePromise).then(
+            () => {
+              if (!settled) {
+                settled = true;
+                resolve();
+              }
+            },
+            (error) => {
+              if (!settled) {
+                settled = true;
+                reject(error);
+              }
+            }
+          );
         }
       } catch (error) {
-        reject(error);
+        if (!settled) {
+          settled = true;
+          reject(error);
+        }
       }
     });
   }
