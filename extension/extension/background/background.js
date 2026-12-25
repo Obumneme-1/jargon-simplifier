@@ -100,7 +100,7 @@
     if (error instanceof RequestError) {
       return error.message;
     }
-    if (error instanceof Error && error.message) {
+    if (error && typeof error === 'object' && typeof error.message === 'string') {
       return error.message;
     }
     return 'Something went wrong.';
@@ -727,7 +727,6 @@
     if (!initializationPromise) {
       initializationPromise = initializeStorageOnce().catch((error) => {
         initializationPromise = null;
-        throw error;
       });
     }
     return initializationPromise;
@@ -790,13 +789,8 @@
 
   function storageGet(keys) {
     return new Promise((resolve, reject) => {
-      let settled = false;
       try {
         const maybePromise = chrome.storage.local.get(keys, (result) => {
-          if (settled) {
-            return;
-          }
-          settled = true;
           const lastError = chrome.runtime.lastError;
           if (lastError) {
             reject(new Error(lastError.message));
@@ -805,39 +799,18 @@
           resolve(result || {});
         });
         if (maybePromise && typeof maybePromise.then === 'function') {
-          Promise.resolve(maybePromise).then(
-            (result) => {
-              if (!settled) {
-                settled = true;
-                resolve(result || {});
-              }
-            },
-            (error) => {
-              if (!settled) {
-                settled = true;
-                reject(error);
-              }
-            }
-          );
+          maybePromise.then(resolve, reject);
         }
       } catch (error) {
-        if (!settled) {
-          settled = true;
-          reject(error);
-        }
+        reject(error);
       }
     });
   }
 
   function storageSet(items) {
     return new Promise((resolve, reject) => {
-      let settled = false;
       try {
         const maybePromise = chrome.storage.local.set(items, () => {
-          if (settled) {
-            return;
-          }
-          settled = true;
           const lastError = chrome.runtime.lastError;
           if (lastError) {
             reject(new Error(lastError.message));
@@ -846,26 +819,10 @@
           resolve();
         });
         if (maybePromise && typeof maybePromise.then === 'function') {
-          Promise.resolve(maybePromise).then(
-            () => {
-              if (!settled) {
-                settled = true;
-                resolve();
-              }
-            },
-            (error) => {
-              if (!settled) {
-                settled = true;
-                reject(error);
-              }
-            }
-          );
+          maybePromise.then(() => resolve(), reject);
         }
       } catch (error) {
-        if (!settled) {
-          settled = true;
-          reject(error);
-        }
+        reject(error);
       }
     });
   }
