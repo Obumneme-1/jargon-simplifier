@@ -1,0 +1,10 @@
+{
+  "prompt": "Build a Chrome extension (Manifest V3) that helps a complete beginner read technical documentation. When I click the extension button on a page, it finds technical jargon words in the visible text and underlines them. When I click an underlined word, a small box appears next to it with a plain-language explanation and a real-life comparison. The box has an 'I know this' button: words I mark as known are no longer underlined on any page. Every word I look up is saved to a glossary page I can open from the extension, showing the word and its explanation. A settings page lets me choose my level (very simple, simple, normal) and enter an AI API key, an endpoint URL and a model name for any OpenAI-compatible service, with NVIDIA's endpoint (https://integrate.api.nvidia.com/v1) as the default. All saved data and the key stay in the browser only. Include automated tests that use fake AI responses, so no real key is needed.",
+  "files": [
+    "runs/f9a9dda9-c062-4dbc-b4ef-6c3a4cf55115/baby-prd.md",
+    "runs/7fe47e0d-b4f2-4318-8422-a95160ada1cd/baby-prd.md",
+    "runs/0d913035-0d79-4a05-a316-19e152094137/baby-prd.md"
+  ],
+  "plan_sha256": "92f2f8a53df27899f2cdf0f8cb57c507c081c3bf7534ec039e0c4ff9ace73e36",
+  "created_at": "2026-11-24T18:27:42.676Z"
+}

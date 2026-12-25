@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Welcome to Jargon Simplifier</title>
+    <link rel="stylesheet" href="welcome.css">
+    <script src="welcome.js" defer></script>
+  </head>
+  <body>
+    <main class="welcome-shell">
+      <section class="welcome-card">
+        <p class="eyebrow">Jargon Simplifier</p>
+        <h1>Understand technical language as you read</h1>
+        <p class="welcome-intro">Scan a technical page, click underlined terms, and get a plain-language explanation with a real-life comparison.</p>
+
+        <ol class="setup-steps">
+          <li>
+            <span class="step-number">1</span>
+            <div>
+              <h2>Add your NVIDIA API key</h2>
+              <p>Open Settings and enter a key you obtained from NVIDIA. It stays in this browser's extension-local storage.</p>
+            </div>
+          </li>
+          <li>
+            <span class="step-number">2</span>
+            <div>
+              <h2>Scan when you need it</h2>
+              <p>Use the toolbar popup to scan visible page text. Only the words you request are sent to NVIDIA.</p>
+            </div>
+          </li>
+          <li>
+            <span class="step-number">3</span>
+            <div>
+              <h2>Build your glossary</h2>
+              <p>Save useful explanations and mark familiar terms as known so they are skipped in later scans.</p>
+            </div>
+          </li>
+        </ol>
+
+        <div class="welcome-actions">
+          <button id="open-settings-btn" class="primary-button" type="button">Open Settings</button>
+          <button id="open-glossary-btn" class="secondary-button" type="button">View Glossary</button>
+        </div>
+      </section>
+
+      <footer class="welcome-footer">
+        <p>Your settings, glossary, known terms, and API key are stored only in <code>chrome.storage.local</code>.</p>
+      </footer>
+    </main>
+  </body>
+</html>

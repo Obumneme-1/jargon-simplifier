@@ -1,0 +1,13 @@
+{
+  "name": "jargon-simplifier-extension",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Chrome MV3 extension for scanning and explaining technical jargon.",
+  "scripts": {
+    "build": "node build.js",
+    "test": "npm run build && node --test tests/static.test.cjs tests/background.test.cjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

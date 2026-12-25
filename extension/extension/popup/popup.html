@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Jargon Simplifier</title>
+    <link rel="stylesheet" href="popup.css">
+    <script src="popup.js" defer></script>
+  </head>
+  <body>
+    <main class="popup-shell">
+      <header class="popup-header">
+        <div>
+          <p class="eyebrow">Jargon Simplifier</p>
+          <h1>Read technical pages more easily</h1>
+        </div>
+        <span id="status-indicator" class="status-indicator" aria-hidden="true"></span>
+      </header>
+
+      <section class="readiness-card" aria-labelledby="readiness-title">
+        <h2 id="readiness-title">Setup status</h2>
+        <p id="status-text" class="status-text">Checking your setup…</p>
+        <button id="open-settings-btn" class="secondary-button" type="button">Open Settings</button>
+      </section>
+
+      <section class="stats-card" aria-labelledby="stats-title">
+        <h2 id="stats-title">Your library</h2>
+        <div class="stats-grid">
+          <div class="stat">
+            <span id="stat-glossary" class="stat-value">0</span>
+            <span class="stat-label">Glossary terms</span>
+          </div>
+          <div class="stat">
+            <span id="stat-known" class="stat-value">0</span>
+            <span class="stat-label">Known terms</span>
+          </div>
+        </div>
+        <button id="open-glossary-btn" class="secondary-button" type="button">View Glossary</button>
+      </section>
+
+      <section class="actions-card" aria-labelledby="actions-title">
+        <h2 id="actions-title">Page tools</h2>
+        <button id="scan-btn" class="primary-button" type="button">Scan this page</button>
+        <button id="clear-btn" class="secondary-button" type="button">Clear Highlights</button>
+      </section>
+    </main>
+  </body>
+</html>

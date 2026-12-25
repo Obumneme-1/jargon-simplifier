@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Jargon Simplifier Glossary</title>
+    <link rel="stylesheet" href="glossary.css">
+    <script src="glossary.js" defer></script>
+  </head>
+  <body>
+    <main class="glossary-shell">
+      <header class="glossary-header">
+        <div>
+          <p class="eyebrow">Jargon Simplifier</p>
+          <h1>Your glossary</h1>
+          <p>Plain-language explanations and real-life comparisons saved in this browser.</p>
+        </div>
+        <button id="open-settings-btn" class="secondary-button" type="button">Open Settings</button>
+      </header>
+
+      <section class="library-summary" aria-label="Library totals">
+        <div class="summary-card">
+          <span id="glossary-count" class="summary-value">0</span>
+          <span class="summary-label">Saved explanations</span>
+        </div>
+        <div class="summary-card">
+          <span id="known-count" class="summary-value">0</span>
+          <span class="summary-label">Known terms</span>
+        </div>
+      </section>
+
+      <section class="library-section" aria-labelledby="saved-title">
+        <h2 id="saved-title">Saved explanations</h2>
+        <div id="glossary-list" class="glossary-list"></div>
+        <p id="glossary-empty" class="empty-state">No terms saved yet. Open a scanned page and save an explanation to build your glossary.</p>
+      </section>
+
+      <section class="library-section" aria-labelledby="known-title">
+        <h2 id="known-title">Known terms</h2>
+        <ul id="known-list" class="known-list"></ul>
+        <p id="known-empty" class="empty-state">No terms marked as known yet.</p>
+      </section>
+
+      <p id="glossary-status" class="glossary-status" role="status"></p>
+    </main>
+  </body>
+</html>

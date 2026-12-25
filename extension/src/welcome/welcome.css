@@ -1,0 +1,152 @@
+:root {
+  --background: #F8FAFC;
+  --surface: #FFFFFF;
+  --text: #1E293B;
+  --accent: #0F766E;
+  --muted: #64748B;
+  --border: #CBD5E1;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+}
+
+body {
+  min-height: 100vh;
+  background: var(--background);
+  color: var(--text);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  line-height: 1.5;
+}
+
+.welcome-shell {
+  width: min(760px, calc(100% - 32px));
+  margin: 0 auto;
+  padding: 48px 0;
+}
+
+.welcome-card {
+  border: 1px solid var(--border);
+  border-top: 5px solid var(--accent);
+  border-radius: 16px;
+  padding: clamp(24px, 5vw, 44px);
+  background: var(--surface);
+}
+
+.eyebrow {
+  margin: 0 0 6px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+h1,
+h2,
+p {
+  color: var(--text);
+}
+
+h1 {
+  max-width: 620px;
+  margin: 0;
+  font-size: clamp(30px, 6vw, 44px);
+  line-height: 1.12;
+}
+
+.welcome-intro {
+  max-width: 620px;
+  margin: 15px 0 0;
+  color: var(--muted);
+  font-size: 17px;
+}
+
+.setup-steps {
+  display: grid;
+  gap: 19px;
+  margin: 34px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-steps li {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  gap: 13px;
+}
+
+.step-number {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--background);
+  font-weight: 750;
+}
+
+.setup-steps h2 {
+  margin: 2px 0 3px;
+  font-size: 17px;
+}
+
+.setup-steps p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 32px;
+}
+
+button {
+  min-height: 42px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  padding: 9px 16px;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+}
+
+button:focus-visible {
+  outline: 3px solid rgba(15, 118, 110, 0.28);
+  outline-offset: 2px;
+}
+
+.primary-button {
+  background: var(--accent);
+  color: var(--background);
+}
+
+.secondary-button {
+  background: var(--background);
+  color: var(--accent);
+}
+
+.welcome-footer {
+  margin-top: 18px;
+  border-radius: 10px;
+  padding: 14px 17px;
+  background: var(--background);
+  color: var(--muted);
+}
+
+.welcome-footer p {
+  margin: 0;
+}
+
+code {
+  color: var(--accent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}

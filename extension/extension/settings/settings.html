@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Jargon Simplifier Settings</title>
+    <link rel="stylesheet" href="settings.css">
+    <script src="settings.js" defer></script>
+  </head>
+  <body>
+    <main class="settings-shell">
+      <header class="settings-header">
+        <p class="eyebrow">Jargon Simplifier</p>
+        <h1>Settings</h1>
+        <p>Connect the extension to NVIDIA and choose how clearly terms are explained.</p>
+      </header>
+
+      <section class="settings-card" aria-labelledby="provider-title">
+        <h2 id="provider-title">AI provider</h2>
+        <dl class="provider-details">
+          <div>
+            <dt>Provider</dt>
+            <dd>NVIDIA</dd>
+          </div>
+          <div>
+            <dt>Endpoint</dt>
+            <dd><code>https://integrate.api.nvidia.com/v1/chat/completions</code></dd>
+          </div>
+          <div>
+            <dt>Model</dt>
+            <dd><code>nemotron-3-ultra</code></dd>
+          </div>
+        </dl>
+      </section>
+
+      <form id="settings-form" class="settings-card">
+        <h2>Explanation setup</h2>
+
+        <label class="field-label" for="apiKey">API key</label>
+        <input id="apiKey" name="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your API key">
+        <p class="field-help">The key is stored only in this browser's extension-local storage.</p>
+
+        <label class="field-label" for="endpointUrl">API endpoint</label>
+        <input id="endpointUrl" name="endpointUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://integrate.api.nvidia.com/v1">
+        <p class="field-help">OpenAI-compatible endpoint. Default: https://integrate.api.nvidia.com/v1</p>
+
+        <label class="field-label" for="modelName">Model name</label>
+        <input id="modelName" name="modelName" type="text" autocomplete="off" spellcheck="false" placeholder="e.g., meta/llama-3.1-70b-instruct">
+        <p class="field-help">Model identifier for your chosen provider.</p>
+
+        <label class="field-label" for="explanationLevel">Explanation level</label>
+        <select id="explanationLevel" name="explanationLevel">
+          <option value="very simple">Very simple</option>
+          <option value="simple">Simple</option>
+          <option value="normal">Normal</option>
+        </select>
+
+        <div class="button-row">
+          <button id="save-settings-btn" class="primary-button" type="submit">Save Settings</button>
+          <button id="test-connection-btn" class="secondary-button" type="button">Test Connection</button>
+        </div>
+        <p id="settings-status" class="settings-status" role="status"></p>
+      </form>
+
+      <section class="settings-card">
+        <h2>Privacy and storage</h2>
+        <p>Settings, your API key, saved glossary entries, and known terms stay in <code>chrome.storage.local</code>. Page text is sent to NVIDIA only when you explicitly scan or request an explanation.</p>
+        <button id="open-glossary-btn" class="secondary-button" type="button">Open Glossary</button>
+      </section>
+    </main>
+  </body>
+</html>
