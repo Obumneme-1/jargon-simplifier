@@ -5,7 +5,7 @@ Fix the Chrome extension in `C:\Users\user\Documents\simplify` so it works again
 
 ## What's done (all verified)
 
-- **Model + speed**: `extension/src/background/background.js` now uses `nvidia/nemotron-3.5-super-vl-120b-a12b` (confirmed working on NVIDIA's live API), `reasoning_effort: 'none'`, `stream: false`, `response_format: {type:'json_object'}`, one request per scan, **9000ms timeout**, no retry/chunking/cancel machinery. Nemotron-3-Ultra was returning 404/down.
+- **Model + speed**: `extension/src/background/background.js` now uses `nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA's fastest 100%-uptime chat model on the free endpoint), `chat_template_kwargs: {enable_thinking:false}`, `stream: false`, `response_format: {type:'json_object'}`, one request per scan, **9000ms timeout**, no retry/chunking/cancel machinery. Nemotron-3-Ultra was returning 404/down; several other catalog models are degraded/disrupted.
 - **Content script** (`extension/src/content/content.js`): includes `<pre>` in highlights, no direct `chrome.storage` reads (only background messages), click race fixed (`activeExplanationRequestId` guard), whole-word matching, trusted-click only.
 - **Settings** (`extension/src/settings/settings.js` + `.html`): settings go through background `GET_SETTINGS`/`SAVE_SETTINGS`, API key is write-only (never echoed back), fixed NVIDIA endpoint/model fields.
 - **Popup** (`extension/src/popup/popup.js`): removed broken Cancel-scan path; restricted-page status no longer overwritten by "Ready".
@@ -55,8 +55,8 @@ Working tree has uncommitted changes across the files above. Nothing committed y
 
 ## Decisions made (no OSA)
 
-- Model: `nvidia/nemotron-3.5-super-vl-120b-a12b` (verified live on NVIDIA API, ~2.6s median, 100% uptime)
+- Model: `nvidia/nemotron-3.5-lightning-30b-a3b` (serving on NVIDIA API, ~2–3s median, 100% uptime)
 - Timeout: 9 seconds, single attempt, no retry
-- Reasoning: disabled (`reasoning_effort: 'none'`)
+- Reasoning: disabled via `chat_template_kwargs: {enable_thinking: false}` (Lightning defaults to thinking-on)
 - Storage: background owns all `chrome.storage.local`; content/extension pages use messages only
 - API key: write-only in Settings UI

@@ -226,14 +226,14 @@ test('NVIDIA requests use the fixed endpoint, model, temperature, and bearer aut
   assert.equal(call.method, 'POST');
   assert.equal(call.headers['Content-Type'], 'application/json');
   assert.equal(call.headers.Authorization, 'Bearer fake-key');
-  assert.equal(call.parsedBody.model, 'nvidia/nemotron-3.5-super-vl-120b-a12b');
+  assert.equal(call.parsedBody.model, 'nvidia/nemotron-3.5-lightning-30b-a3b');
   assert.equal(call.parsedBody.temperature, 0.3);
-  assert.equal(call.parsedBody.reasoning_effort, 'none');
+  assert.deepEqual(call.parsedBody.chat_template_kwargs, { enable_thinking: false });
   assert.equal(call.parsedBody.stream, false);
   assert.deepEqual(call.parsedBody.response_format, { type: 'json_object' });
   assert.deepEqual(
     Object.keys(call.parsedBody).sort(),
-    ['max_tokens', 'messages', 'model', 'reasoning_effort', 'response_format', 'stream', 'temperature'].sort()
+    ['chat_template_kwargs', 'max_tokens', 'messages', 'model', 'response_format', 'stream', 'temperature'].sort()
   );
   assert.equal(call.parsedBody.messages.length, 2);
   assert.equal(call.parsedBody.messages[0].role, 'system');

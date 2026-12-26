@@ -2,7 +2,7 @@
   'use strict';
 
   const NVIDIA_CHAT_COMPLETIONS_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
-  const NVIDIA_MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+  const NVIDIA_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
   const NVIDIA_TEMPERATURE = 0.3;
   const REQUEST_TIMEOUT_MS = 9000;
   const MAX_SCAN_TEXT_LENGTH = 12000;
@@ -478,7 +478,7 @@
       messages,
       temperature: NVIDIA_TEMPERATURE,
       max_tokens: options.maxTokens || EXPLANATION_MAX_TOKENS,
-      reasoning_effort: 'none',
+      chat_template_kwargs: { enable_thinking: false },
       stream: false
     };
     if (options.responseFormat) {

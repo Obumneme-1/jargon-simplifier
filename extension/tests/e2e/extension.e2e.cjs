@@ -294,9 +294,9 @@ async function startFixtureServer(dir) {
     const chatCall = nvidiaCalls.find((call) => call.postData && call.postData.includes('"Term:"'));
     assert.ok(chatCall, 'Expected at least one explanation-style NVIDIA call');
     const body = JSON.parse(chatCall.postData);
-    assert.equal(body.model, 'nvidia/nemotron-3.5-super-vl-120b-a12b');
+    assert.equal(body.model, 'nvidia/nemotron-3.5-lightning-30b-a3b');
     assert.equal(body.temperature, 0.3);
-    assert.equal(body.reasoning_effort, 'none');
+    assert.deepEqual(body.chat_template_kwargs, { enable_thinking: false });
     assert.equal(body.stream, false);
     assert.equal(body.response_format.type, 'json_object');
 
