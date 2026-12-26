@@ -2,7 +2,7 @@
   'use strict';
 
   const NVIDIA_CHAT_COMPLETIONS_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
-  const NVIDIA_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
+  const NVIDIA_MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
   const NVIDIA_TEMPERATURE = 0.3;
   const REQUEST_TIMEOUT_MS = 9000;
   const MAX_SCAN_TEXT_LENGTH = 12000;
@@ -10,7 +10,7 @@
   const MAX_SCAN_TERMS = 500;
   const MAX_TERM_LENGTH = 200;
   const MAX_EXPLANATION_LENGTH = 5000;
-  const SCAN_MAX_TOKENS = 2048;
+  const SCAN_MAX_TOKENS = 256;
   const EXPLANATION_MAX_TOKENS = 1024;
   const TEST_MAX_TOKENS = 32;
 
@@ -214,7 +214,7 @@
     }
 
     const settings = normalizeSettings(items[STORAGE_KEYS.settings]);
-    const scanContent = await callNvidiaAPI(
+    const scanResponse = await callNvidiaAPI(
       apiKey,
       buildScanMessages(pageText.slice(0, MAX_SCAN_TEXT_LENGTH), settings.level),
       {
@@ -222,7 +222,9 @@
         responseFormat: JSON_RESPONSE_FORMAT
       }
     );
-    const modelTerms = parseScanTerms(scanContent);
+    const modelTerms = parseScanTerms(scanResponse.content, {
+      allowPartial: scanResponse.finishReason === 'length'
+    });
     const knownWords = normalizeKnownWords(items[STORAGE_KEYS.knownWords]);
     const knownSet = new Set(knownWords);
     const terms = modelTerms.filter((term) => !knownSet.has(term.toLowerCase()));
@@ -345,7 +347,7 @@
         throw new RequestError('An API key is required. Open Settings to add one.');
       }
 
-      const explanationContent = await callNvidiaAPI(
+      const explanationResponse = await callNvidiaAPI(
         apiKey,
         buildExplanationMessages(word, context, settings.level),
         {
@@ -353,7 +355,7 @@
           responseFormat: JSON_RESPONSE_FORMAT
         }
       );
-      const explanation = parseExplanation(explanationContent);
+      const explanation = parseExplanation(explanationResponse.content);
 
       const result = {
         word,
@@ -466,7 +468,7 @@
         throw new RequestError('An API key is required. Open Settings to add one.');
       }
 
-      const content = await callNvidiaAPI(
+      const testResponse = await callNvidiaAPI(
         apiKey,
         [
           {
@@ -480,7 +482,7 @@
         ],
         { maxTokens: TEST_MAX_TOKENS }
       );
-      if (!content.trim()) {
+      if (!testResponse.content.trim()) {
         throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
       }
       return { valid: true };
@@ -564,7 +566,11 @@
       if (typeof content !== 'string') {
         throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
       }
-      return content;
+      const finishReason =
+        payload.choices[0] && typeof payload.choices[0].finish_reason === 'string'
+          ? payload.choices[0].finish_reason
+          : '';
+      return { content, finishReason };
     } finally {
       clearTimeout(timeoutId);
     }
@@ -579,9 +585,9 @@
           `You identify beginner-unfriendly technical jargon in web page text. ` +
           `Find technical terms, acronyms, and multi-word phrases that a beginner would not understand, such as "REST API", "OAuth 2.0 flow", "SHA-256 attestation", or "MCP server". ` +
           `Copy each term exactly as it appears in the text below so it can be matched on the page. ` +
-          `Do not include common everyday words. Return the most important terms first, at most 80 terms. ` +
+          `Do not include common everyday words. Return the most important terms first, at most 40 terms. ` +
           `The reader wants explanations at a "${explanationLevel}" level. ` +
-          `Respond ONLY with a JSON object of the form {"terms": ["term one", "term two"]}.`
+          `Respond ONLY with compact JSON of the form {"terms":["term one","term two"]}.`
       },
       {
         role: 'user',
@@ -628,17 +634,87 @@
     }
   }
 
-  function parseScanTerms(content) {
-    const parsed = parseJsonContent(content);
+  function parseScanTerms(content, options = {}) {
     let rawTerms;
-    if (Array.isArray(parsed)) {
-      rawTerms = parsed;
-    } else if (isPlainObject(parsed) && Array.isArray(parsed.terms)) {
-      rawTerms = parsed.terms;
-    } else {
-      throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
+    try {
+      const parsed = parseJsonContent(content);
+      if (Array.isArray(parsed)) {
+        rawTerms = parsed;
+      } else if (isPlainObject(parsed) && Array.isArray(parsed.terms)) {
+        rawTerms = parsed.terms;
+      } else {
+        throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
+      }
+    } catch (error) {
+      if (!options.allowPartial) {
+        throw error;
+      }
+      rawTerms = parsePartialTermStrings(content);
+      if (!rawTerms.length) {
+        throw error;
+      }
     }
-    if (rawTerms.length > MAX_SCAN_TERMS) {
+    return normalizeScanTerms(rawTerms);
+  }
+
+  function parsePartialTermStrings(content) {
+    let arrayStart = -1;
+    const termsArray = /"terms"\s*:\s*\[/.exec(content);
+    if (termsArray) {
+      arrayStart = termsArray.index + termsArray[0].lastIndexOf('[');
+    } else if (/^\s*\[/.test(content)) {
+      arrayStart = content.indexOf('[');
+    }
+    if (arrayStart < 0) {
+      return [];
+    }
+
+    const terms = [];
+    let index = arrayStart + 1;
+    while (index < content.length) {
+      while (index < content.length && /[\s,]/.test(content[index])) {
+        index += 1;
+      }
+      if (index >= content.length || content[index] === ']') {
+        break;
+      }
+      if (content[index] !== '"') {
+        break;
+      }
+      const start = index;
+      index += 1;
+      let escaped = false;
+      let closed = false;
+      while (index < content.length) {
+        const character = content[index];
+        if (escaped) {
+          escaped = false;
+        } else if (character === '\\') {
+          escaped = true;
+        } else if (character === '"') {
+          index += 1;
+          closed = true;
+          break;
+        }
+        index += 1;
+      }
+      if (!closed) {
+        break;
+      }
+      try {
+        const value = JSON.parse(content.slice(start, index));
+        if (typeof value === 'string') {
+          terms.push(value);
+        }
+      } catch (error) {
+        break;
+      }
+    }
+    return terms;
+  }
+
+  function normalizeScanTerms(rawTerms) {
+    if (!Array.isArray(rawTerms) || rawTerms.length > MAX_SCAN_TERMS) {
       throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
     }
 

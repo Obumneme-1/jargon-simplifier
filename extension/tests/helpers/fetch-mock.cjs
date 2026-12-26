@@ -43,7 +43,8 @@ function nvidiaResponse(content, options = {}) {
           {
             message: {
               content
-            }
+            },
+            finish_reason: options.finishReason || 'stop'
           }
         ]
       };

@@ -235,7 +235,7 @@ test('NVIDIA requests use the fixed endpoint, model, temperature, and bearer aut
   assert.equal(call.method, 'POST');
   assert.equal(call.headers['Content-Type'], 'application/json');
   assert.equal(call.headers.Authorization, 'Bearer fake-key');
-  assert.equal(call.parsedBody.model, 'nvidia/nemotron-3.5-lightning-30b-a3b');
+  assert.equal(call.parsedBody.model, 'nvidia/nemotron-3.5-super-vl-120b-a12b');
   assert.equal(call.parsedBody.temperature, 0.3);
   assert.deepEqual(call.parsedBody.chat_template_kwargs, { enable_thinking: false });
   assert.equal(call.parsedBody.stream, false);
@@ -324,7 +324,7 @@ test('an invalid scan schema fails before the content script is asked to highlig
   assert.deepEqual(sentMessages, []);
 });
 
-test('scan sends the known-fast prompt, scans up to 12000 characters, and normalizes term whitespace', async () => {
+test('scan sends the bounded-output prompt, scans up to 12000 characters, and normalizes term whitespace', async () => {
   const longText = 'x'.repeat(30000);
   const sentMessages = [];
   const executed = [];
@@ -356,16 +356,62 @@ test('scan sends the known-fast prompt, scans up to 12000 characters, and normal
     'You identify beginner-unfriendly technical jargon in web page text. ' +
       'Find technical terms, acronyms, and multi-word phrases that a beginner would not understand, such as "REST API", "OAuth 2.0 flow", "SHA-256 attestation", or "MCP server". ' +
       'Copy each term exactly as it appears in the text below so it can be matched on the page. ' +
-      'Do not include common everyday words. Return the most important terms first, at most 80 terms. ' +
+      'Do not include common everyday words. Return the most important terms first, at most 40 terms. ' +
       'The reader wants explanations at a "simple" level. ' +
-      'Respond ONLY with a JSON object of the form {"terms": ["term one", "term two"]}.'
+      'Respond ONLY with compact JSON of the form {"terms":["term one","term two"]}.'
   );
+  assert.equal(call.parsedBody.max_tokens, 256);
   assert.equal(call.parsedBody.messages[1].content.length, 12000);
   assert.deepEqual(JSON.parse(JSON.stringify(executed[1].args)), [12000]);
   assert.deepEqual(JSON.parse(JSON.stringify(sentMessages[0].message)), {
     type: 'UNDERLINE_JARGON',
     terms: ['REST API', 'API']
   });
+});
+
+test('scan recovers complete terms from a length-truncated compact JSON response', async () => {
+  const sentMessages = [];
+  const background = loadBackground({
+    initialStorage: { jargon_simplifier_api_key: 'fake-key' },
+    fetchResponder: () =>
+      nvidiaResponse('{"terms":["REST API","OAuth 2.0","partial', {
+        finishReason: 'length'
+      }),
+    sendTabMessage(tabId, message) {
+      sentMessages.push({ tabId, message });
+      return { ok: true, data: { count: 2 } };
+    }
+  });
+  await background.flush();
+
+  const result = await invokeMessage(background, { type: 'SCAN_PAGE', tabId: 7 });
+  assert.equal(result.response.ok, true);
+  assert.equal(result.response.data.count, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(sentMessages[0].message)), {
+    type: 'UNDERLINE_JARGON',
+    terms: ['REST API', 'OAuth 2.0']
+  });
+});
+
+test('scan rejects truncated JSON unless the response hit the token limit', async () => {
+  const sentMessages = [];
+  const background = loadBackground({
+    initialStorage: { jargon_simplifier_api_key: 'fake-key' },
+    fetchResponder: () =>
+      nvidiaResponse('{"terms":["REST API","partial', { finishReason: 'stop' }),
+    sendTabMessage(tabId, message) {
+      sentMessages.push({ tabId, message });
+      return { ok: true, data: { count: 1 } };
+    }
+  });
+  await background.flush();
+
+  const result = await invokeMessage(background, { type: 'SCAN_PAGE', tabId: 7 });
+  assert.deepEqual(result.response, {
+    ok: false,
+    error: 'NVIDIA returned an invalid response.'
+  });
+  assert.deepEqual(sentMessages, []);
 });
 
 test('clearing highlights injects the content script and retries when the tab has no receiver', async () => {
