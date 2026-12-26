@@ -8,6 +8,11 @@
   const MAX_TERMS = 500;
   const MAX_TERM_LENGTH = 200;
   const MAX_CONTEXT_LENGTH = 400;
+  const MAX_HIGHLIGHT_TERMS = 60;
+  const EXCLUDED_ANCESTOR_SELECTOR =
+    'nav, header, footer, aside, button, [role="navigation"], [role="banner"], ' +
+    '[role="contentinfo"], [role="complementary"], [role="search"], ' +
+    '[aria-hidden="true"], [hidden]';
 
   let knownTerms = new Set();
   let explanationRequestId = 0;
@@ -137,9 +142,9 @@
 
     removeAllUnderlines();
     closeExplanationPanel();
-    const termsToHighlight = normalizedTerms.filter(
-      (term) => !knownTerms.has(term.toLowerCase())
-    );
+    const termsToHighlight = normalizedTerms
+      .filter((term) => !knownTerms.has(term.toLowerCase()))
+      .slice(0, MAX_HIGHLIGHT_TERMS);
     const count = highlightTerms(termsToHighlight);
     return { count };
   }
@@ -183,6 +188,7 @@
     );
 
     const textNodes = collectVisibleTextNodes();
+    const underlinedTerms = new Set();
     let count = 0;
 
     for (const node of textNodes) {
@@ -195,7 +201,13 @@
 
       const fragment = document.createDocumentFragment();
       let cursor = 0;
+      let replaced = false;
       for (const match of text.matchAll(matcher)) {
+        const termKey = match[0].trim().replace(/\s+/g, ' ').toLowerCase();
+        if (underlinedTerms.has(termKey)) {
+          continue;
+        }
+        underlinedTerms.add(termKey);
         const matchIndex = match.index;
         if (matchIndex > cursor) {
           fragment.appendChild(document.createTextNode(text.slice(cursor, matchIndex)));
@@ -210,8 +222,12 @@
         fragment.appendChild(termElement);
         count += 1;
         cursor = matchIndex + match[0].length;
+        replaced = true;
       }
 
+      if (!replaced) {
+        continue;
+      }
       if (cursor < text.length) {
         fragment.appendChild(document.createTextNode(text.slice(cursor)));
       }
@@ -219,6 +235,35 @@
     }
 
     return count;
+  }
+
+  function findContentRoot() {
+    const body = document.body;
+    if (!body) {
+      return null;
+    }
+    const candidates = [];
+    const addCandidate = (element) => {
+      if (element && !candidates.includes(element)) {
+        candidates.push(element);
+      }
+    };
+    addCandidate(body.querySelector('main'));
+    addCandidate(body.querySelector('[role="main"]'));
+    for (const article of body.querySelectorAll('article')) {
+      addCandidate(article);
+    }
+
+    let best = null;
+    let bestLength = 0;
+    for (const candidate of candidates) {
+      const length = (candidate.textContent || '').trim().length;
+      if (length > bestLength) {
+        best = candidate;
+        bestLength = length;
+      }
+    }
+    return best || body;
   }
 
   function collectVisibleTextNodes() {
@@ -233,12 +278,13 @@
       'br'
     ]);
     const nodes = [];
+    const root = findContentRoot();
 
-    if (!document.body) {
+    if (!root) {
       return nodes;
     }
 
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     let node = walker.nextNode();
     while (node) {
       const parent = node.parentElement;
@@ -248,7 +294,7 @@
         node.nodeValue.trim() &&
         !excludedTags.has(parent.tagName.toLowerCase()) &&
         !parent.closest(`.${TERM_CLASS}, .${PANEL_CLASS}`) &&
-        !parent.closest('[hidden]')
+        !parent.closest(EXCLUDED_ANCESTOR_SELECTOR)
       ) {
         const style = window.getComputedStyle(parent);
         if (

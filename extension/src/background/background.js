@@ -583,6 +583,7 @@
         role: 'system',
         content:
           `You identify beginner-unfriendly technical jargon in web page text. ` +
+          `Ignore navigation, menus, and generic page labels such as "docs", "documentation", "guide", or "tutorial". ` +
           `Find technical terms, acronyms, and multi-word phrases that a beginner would not understand, such as "REST API", "OAuth 2.0 flow", "SHA-256 attestation", or "MCP server". ` +
           `Copy each term exactly as it appears in the text below so it can be matched on the page. ` +
           `Do not include common everyday words. Return the most important terms first, at most 40 terms. ` +
@@ -983,6 +984,10 @@
       'select',
       'option'
     ]);
+    const excludedAncestorSelector =
+      'nav, header, footer, aside, button, [role="navigation"], [role="banner"], ' +
+      '[role="contentinfo"], [role="complementary"], [role="search"], ' +
+      '[aria-hidden="true"], [hidden]';
     const limit =
       Number.isInteger(maximumLength) && maximumLength > 0 ? maximumLength : 12000;
 
@@ -1009,7 +1014,41 @@
       return true;
     }
 
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    function findContentRoot() {
+      const body = document.body;
+      if (!body) {
+        return null;
+      }
+      const candidates = [];
+      const addCandidate = (element) => {
+        if (element && !candidates.includes(element)) {
+          candidates.push(element);
+        }
+      };
+      addCandidate(body.querySelector('main'));
+      addCandidate(body.querySelector('[role="main"]'));
+      for (const article of body.querySelectorAll('article')) {
+        addCandidate(article);
+      }
+
+      let best = null;
+      let bestLength = 0;
+      for (const candidate of candidates) {
+        const length = (candidate.textContent || '').trim().length;
+        if (length > bestLength) {
+          best = candidate;
+          bestLength = length;
+        }
+      }
+      return best || body;
+    }
+
+    const root = findContentRoot();
+    if (!root) {
+      return '';
+    }
+
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const parts = [];
     let length = 0;
     let previousParent = null;
@@ -1023,7 +1062,8 @@
         parent &&
         value.trim() &&
         !excludedTags.has(parent.tagName.toLowerCase()) &&
-        !parent.closest('.jargon-simplifier-panel, [hidden]') &&
+        !parent.closest('.jargon-simplifier-panel') &&
+        !parent.closest(excludedAncestorSelector) &&
         isVisible(parent)
       ) {
         const remaining = limit - length;

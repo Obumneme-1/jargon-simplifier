@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const vm = require('node:vm');
 
 const { loadBackground } = require('./helpers/load-background.cjs');
 const { nvidiaResponse } = require('./helpers/fetch-mock.cjs');
@@ -354,6 +355,7 @@ test('scan sends the bounded-output prompt, scans up to 12000 characters, and no
   assert.equal(
     prompt,
     'You identify beginner-unfriendly technical jargon in web page text. ' +
+      'Ignore navigation, menus, and generic page labels such as "docs", "documentation", "guide", or "tutorial". ' +
       'Find technical terms, acronyms, and multi-word phrases that a beginner would not understand, such as "REST API", "OAuth 2.0 flow", "SHA-256 attestation", or "MCP server". ' +
       'Copy each term exactly as it appears in the text below so it can be matched on the page. ' +
       'Do not include common everyday words. Return the most important terms first, at most 40 terms. ' +
@@ -412,6 +414,70 @@ test('scan rejects truncated JSON unless the response hit the token limit', asyn
     error: 'NVIDIA returned an invalid response.'
   });
   assert.deepEqual(sentMessages, []);
+});
+
+test('background page-text collection prefers article content and skips navigation chrome', async () => {
+  const { document, window, NodeFilter, Element } = require('./helpers/fake-dom.cjs');
+  while (document.documentElement.firstChild) {
+    document.documentElement.removeChild(document.documentElement.firstChild);
+  }
+  document.body = new Element('body');
+  document.documentElement.appendChild(document.body);
+
+  const header = document.createElement('header');
+  const headerText = document.createElement('p');
+  headerText.appendChild(document.createTextNode('Docs Docs API'));
+  header.appendChild(headerText);
+  document.body.appendChild(header);
+
+  const nav = document.createElement('nav');
+  const navText = document.createElement('p');
+  navText.appendChild(document.createTextNode('Docs API docs'));
+  nav.appendChild(navText);
+  document.body.appendChild(nav);
+
+  const main = document.createElement('main');
+  const article = document.createElement('article');
+  const para = document.createElement('p');
+  para.appendChild(document.createTextNode('API docs explain APIs.'));
+  article.appendChild(para);
+  const aside = document.createElement('aside');
+  const asideText = document.createElement('p');
+  asideText.appendChild(document.createTextNode('Docs API docs'));
+  aside.appendChild(asideText);
+  article.appendChild(aside);
+  main.appendChild(article);
+  document.body.appendChild(main);
+
+  let collectPageText = null;
+  const background = loadBackground({
+    initialStorage: { jargon_simplifier_api_key: 'fake-key' },
+    executeScript(injection) {
+      if (Array.isArray(injection.files)) {
+        return [{ result: null }];
+      }
+      collectPageText = injection.func;
+      return [{ result: 'API docs explain APIs.' }];
+    },
+    sendTabMessage() {
+      return { ok: true, data: { count: 1 } };
+    }
+  });
+  await background.flush();
+  await invokeMessage(background, { type: 'SCAN_PAGE', tabId: 9 });
+
+  assert.equal(typeof collectPageText, 'function');
+  const context = vm.createContext({
+    document,
+    window,
+    NodeFilter,
+    Set,
+    Number,
+    RegExp,
+    console
+  });
+  const collected = vm.runInContext(`(${collectPageText.toString()})(12000)`, context);
+  assert.equal(collected, 'API docs explain APIs.');
 });
 
 test('clearing highlights injects the content script and retries when the tab has no receiver', async () => {
