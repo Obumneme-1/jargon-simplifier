@@ -315,6 +315,45 @@ test('an invalid scan schema fails before the content script is asked to highlig
   assert.deepEqual(sentMessages, []);
 });
 
+test('scan sends a comprehensive prompt, scans up to 24000 characters, and normalizes term whitespace', async () => {
+  const longText = 'x'.repeat(30000);
+  const sentMessages = [];
+  const executed = [];
+  const background = loadBackground({
+    initialStorage: { jargon_simplifier_api_key: 'fake-key' },
+    fetchResponder: () => nvidiaResponse('{"terms":["REST\\n  API","API"]}'),
+    executeScript(injection) {
+      executed.push(injection);
+      if (Array.isArray(injection.files)) {
+        return [{ result: null }];
+      }
+      return [{ result: longText }];
+    },
+    sendTabMessage(tabId, message) {
+      sentMessages.push({ tabId, message });
+      return { ok: true, data: { count: 1 } };
+    }
+  });
+  await background.flush();
+
+  const result = await invokeMessage(background, { type: 'SCAN_PAGE', tabId: 11 });
+  assert.equal(result.response.ok, true);
+  assert.equal(background.fetchMock.calls.length, 1);
+
+  const call = background.fetchMock.calls[0];
+  const prompt = call.parsedBody.messages[0].content;
+  assert.match(prompt, /thorough and comprehensive/i);
+  assert.match(prompt, /up to 150 terms/);
+  assert.match(prompt, /Do not stop after only a few terms/i);
+  assert.match(prompt, /Copy each term exactly as it appears/i);
+  assert.equal(call.parsedBody.messages[1].content.length, 24000);
+  assert.deepEqual(JSON.parse(JSON.stringify(executed[1].args)), [24000]);
+  assert.deepEqual(JSON.parse(JSON.stringify(sentMessages[0].message)), {
+    type: 'UNDERLINE_JARGON',
+    terms: ['REST API', 'API']
+  });
+});
+
 test('only chrome.storage.local is accessed', async () => {
   const background = loadBackground({
     initialStorage: {

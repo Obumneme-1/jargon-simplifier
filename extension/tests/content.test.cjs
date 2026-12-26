@@ -155,6 +155,21 @@ test('matching is case-insensitive and whole-word only', async () => {
   assert.ok(spanTexts.some((t) => t.toLowerCase() === 'polymorphism'), spanTexts.join(','));
 });
 
+test('multi-word terms match across whitespace and line breaks', async () => {
+  const { listener } = loadContent();
+  const para = document.createElement('p');
+  para.appendChild(document.createTextNode('The REST\n   API and rest\u00a0api are not RESTful APIs.'));
+  document.body.appendChild(para);
+
+  const result = await respondOnce(listener, { type: 'UNDERLINE_JARGON', terms: ['REST API'] });
+  assert.deepEqual(result.responses[0], { ok: true, data: { count: 2 } });
+
+  const spans = document.querySelectorAll('.jargon-simplifier-term');
+  assert.equal(spans.length, 2);
+  assert.equal(spans[0].textContent, 'REST\n   API');
+  assert.equal(spans[1].textContent, 'rest\u00a0api');
+});
+
 test('known terms are not underlined and underlines are removed when a term becomes known', async () => {
   const { listener } = loadContent();
   const para = document.createElement('p');

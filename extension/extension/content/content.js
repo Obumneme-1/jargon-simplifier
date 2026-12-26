@@ -151,7 +151,7 @@
     const escapedTerms = terms
       .slice()
       .sort((left, right) => right.length - left.length)
-      .map(escapeRegExp);
+      .map(escapeTermPattern);
     const matcher = new RegExp(
       `(?<![\\p{L}\\p{N}_])(?:${escapedTerms.join('|')})(?![\\p{L}\\p{N}_])`,
       'giu'
@@ -270,6 +270,14 @@
 
   function escapeRegExp(value) {
     return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function escapeTermPattern(term) {
+    return term
+      .trim()
+      .split(/\s+/)
+      .map(escapeRegExp)
+      .join('\\s+');
   }
 
   async function handleDocumentClick(event) {

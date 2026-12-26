@@ -5,12 +5,13 @@
   const NVIDIA_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
   const NVIDIA_TEMPERATURE = 0.3;
   const REQUEST_TIMEOUT_MS = 9000;
-  const MAX_SCAN_TEXT_LENGTH = 12000;
+  const MAX_SCAN_TEXT_LENGTH = 24000;
   const MAX_CONTEXT_LENGTH = 400;
   const MAX_SCAN_TERMS = 500;
   const MAX_TERM_LENGTH = 200;
   const MAX_EXPLANATION_LENGTH = 5000;
   const SCAN_MAX_TOKENS = 2048;
+  const SCAN_PROMPT_TERM_LIMIT = 150;
   const EXPLANATION_MAX_TOKENS = 1024;
   const TEST_MAX_TOKENS = 32;
 
@@ -203,7 +204,8 @@
     try {
       executionResults = await executeScript({
         target: { tabId },
-        func: collectVisibleText
+        func: collectVisibleText,
+        args: [MAX_SCAN_TEXT_LENGTH]
       });
     } catch (error) {
       throw new RequestError('Unable to scan this page.');
@@ -543,11 +545,13 @@
       {
         role: 'system',
         content:
-          `You identify beginner-unfriendly technical jargon in web page text. ` +
-          `Find technical terms, acronyms, and multi-word phrases that a beginner would not understand, such as "REST API", "OAuth 2.0 flow", "SHA-256 attestation", or "MCP server". ` +
-          `Copy each term exactly as it appears in the text below so it can be matched on the page. ` +
-          `Do not include common everyday words. Return the most important terms first, at most 80 terms. ` +
-          `The reader wants explanations at a "${explanationLevel}" level. ` +
+          `You identify beginner-unfriendly technical jargon in web page text for a reader who wants explanations at a "${explanationLevel}" level. ` +
+          `Be thorough and comprehensive: find every distinct term, acronym, multi-word phrase, or word that a beginner might not understand in this text. ` +
+          `Include technical concepts, protocols, standards, file formats, metrics, algorithms, tools, libraries, frameworks, languages, platforms, commands, flags, error names, and words that are ordinary in everyday English but used here with a technical meaning (for example "cache", "token", "container", or "endpoint"). ` +
+          `Do not include common everyday words used with their ordinary meaning, and do not invent terms that do not appear in the text. ` +
+          `Copy each term exactly as it appears in the text below, including capitalization, plural form, hyphenation, and punctuation, so it can be matched on the page. ` +
+          `Use the shortest complete span that names the term (for example "REST API" rather than "the REST API endpoint"). If both a phrase and its acronym appear, include both. ` +
+          `List every qualifying term you find, most important first, up to ${SCAN_PROMPT_TERM_LIMIT} terms. Do not stop after only a few terms when more qualifying terms are present. ` +
           `Respond ONLY with a JSON object of the form {"terms": ["term one", "term two"]}.`
       },
       {
@@ -615,7 +619,7 @@
       if (typeof term !== 'string') {
         throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
       }
-      const normalized = term.trim();
+      const normalized = term.trim().replace(/\s+/g, ' ');
       if (!normalized || normalized.length > MAX_TERM_LENGTH) {
         throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
       }
@@ -864,7 +868,7 @@
     });
   }
 
-  function collectVisibleText() {
+  function collectVisibleText(maximumLength) {
     const excludedTags = new Set([
       'script',
       'style',
@@ -874,7 +878,8 @@
       'select',
       'option'
     ]);
-    const maximumLength = 12000;
+    const limit =
+      Number.isInteger(maximumLength) && maximumLength > 0 ? maximumLength : 24000;
 
     if (!document.body) {
       return '';
@@ -916,7 +921,7 @@
         !parent.closest('.jargon-simplifier-panel, [hidden]') &&
         isVisible(parent)
       ) {
-        const remaining = maximumLength - length;
+        const remaining = limit - length;
         if (remaining <= 0) {
           break;
         }
@@ -931,7 +936,7 @@
         length += piece.length;
         previousEndedWithSpace = /\s$/.test(piece);
         previousParent = parent;
-        if (length >= maximumLength) {
+        if (length >= limit) {
           break;
         }
       }
