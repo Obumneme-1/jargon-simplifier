@@ -91,7 +91,10 @@ function loadContent(options = {}) {
     window,
     chrome,
     sent,
-    listener: chrome.runtime.onMessage._listeners[0]
+    listener: chrome.runtime.onMessage._listeners[0],
+    reinject() {
+      vm.runInContext(source, context, { filename: SOURCE });
+    }
   };
 }
 
@@ -100,6 +103,27 @@ test('content script registers exactly one listener per load', () => {
   assert.equal(typeof listener, 'function');
   assert.equal(c.runtime.onMessage._listeners.length, 1);
   assert.equal(c.runtime.onMessage._listeners[0], listener);
+});
+
+test('re-injecting the content script replaces listeners instead of duplicating them', async () => {
+  const { listener, chrome: c, reinject } = loadContent();
+  const para = document.createElement('p');
+  para.appendChild(document.createTextNode('The API is great.'));
+  document.body.appendChild(para);
+
+  await respondOnce(listener, { type: 'UNDERLINE_JARGON', terms: ['API'] });
+  assert.equal(document.querySelectorAll('.jargon-simplifier-term').length, 1);
+
+  reinject();
+  assert.equal(c.runtime.onMessage._listeners.length, 1);
+  assert.equal(document._listeners.click.length, 1);
+  assert.equal(c.storage.onChanged._listeners.length, 1);
+
+  const result = await respondOnce(c.runtime.onMessage._listeners[0], {
+    type: 'CLEAR_UNDERLINES'
+  });
+  assert.deepEqual(result.responses[0], { ok: true, data: { cleared: true } });
+  assert.equal(document.querySelectorAll('.jargon-simplifier-term').length, 0);
 });
 
 test('every content listener call returns true and responds exactly once', async () => {

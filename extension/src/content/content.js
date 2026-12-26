@@ -1,11 +1,6 @@
 (() => {
   'use strict';
 
-  if (globalThis.__jargonSimplifierContentInitialized) {
-    return;
-  }
-  globalThis.__jargonSimplifierContentInitialized = true;
-
   const TERM_CLASS = 'jargon-simplifier-term';
   const PANEL_CLASS = 'jargon-simplifier-panel';
   const INVALID_REQUEST_MESSAGE = 'Invalid request.';
@@ -23,7 +18,16 @@
 
   class RequestError extends Error {}
 
-  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  const previousState = globalThis.__jargonSimplifierContentState;
+  if (previousState && typeof previousState.cleanup === 'function') {
+    try {
+      previousState.cleanup();
+    } catch (error) {
+      // Ignore cleanup issues from a previous injection.
+    }
+  }
+
+  function handleMessage(message, sender, sendResponse) {
     Promise.resolve()
       .then(() => dispatchMessage(message))
       .then(
@@ -32,11 +36,9 @@
       );
 
     return true;
-  });
+  }
 
-  document.addEventListener('click', handleDocumentClick, true);
-
-  chrome.storage.onChanged.addListener((changes, areaName) => {
+  function handleStorageChanged(changes, areaName) {
     if (areaName !== 'local' || !changes || !changes.jargon_simplifier_known_words) {
       return;
     }
@@ -54,7 +56,30 @@
         removeUnderlinesForTerm(normalized);
       }
     }
-  });
+  }
+
+  chrome.runtime.onMessage.addListener(handleMessage);
+  document.addEventListener('click', handleDocumentClick, true);
+  chrome.storage.onChanged.addListener(handleStorageChanged);
+
+  globalThis.__jargonSimplifierContentInitialized = true;
+  globalThis.__jargonSimplifierContentState = {
+    cleanup() {
+      if (typeof chrome.runtime.onMessage.removeListener === 'function') {
+        chrome.runtime.onMessage.removeListener(handleMessage);
+      }
+      document.removeEventListener('click', handleDocumentClick, true);
+      if (typeof chrome.storage.onChanged.removeListener === 'function') {
+        chrome.storage.onChanged.removeListener(handleStorageChanged);
+      }
+      const panels = document.querySelectorAll(`.${PANEL_CLASS}`);
+      for (const panel of panels) {
+        if (panel.parentNode) {
+          panel.parentNode.removeChild(panel);
+        }
+      }
+    }
+  };
 
   async function dispatchMessage(message) {
     if (!message || typeof message !== 'object' || Array.isArray(message)) {

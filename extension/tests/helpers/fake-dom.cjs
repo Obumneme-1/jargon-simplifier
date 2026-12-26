@@ -508,7 +508,14 @@ const chrome = {
     onMessage: {
       addListener(listener) {
         chrome.runtime.onMessage._listeners = chrome.runtime.onMessage._listeners || [];
-        chrome.runtime.onMessage._listeners.push(listener);
+        if (!chrome.runtime.onMessage._listeners.includes(listener)) {
+          chrome.runtime.onMessage._listeners.push(listener);
+        }
+      },
+      removeListener(listener) {
+        const list = chrome.runtime.onMessage._listeners || [];
+        const index = list.indexOf(listener);
+        if (index >= 0) list.splice(index, 1);
       }
     },
     getURL(path) { return `chrome-extension://test-extension-id/${path.replace(/^\//, '')}`; },
@@ -551,7 +558,13 @@ const chrome = {
           for (const listener of topLevelListeners) listener(changes, 'local');
           if (callback) queueMicrotask(() => callback());
         },
-        onChanged: { addListener(listener) { listeners.push(listener); } }
+        onChanged: {
+          addListener(listener) { listeners.push(listener); },
+          removeListener(listener) {
+            const index = listeners.indexOf(listener);
+            if (index >= 0) listeners.splice(index, 1);
+          }
+        }
       };
     })(),
     sync: {},
@@ -559,6 +572,10 @@ const chrome = {
       const topLevelListeners = [];
       return {
         addListener(listener) { topLevelListeners.push(listener); },
+        removeListener(listener) {
+          const index = topLevelListeners.indexOf(listener);
+          if (index >= 0) topLevelListeners.splice(index, 1);
+        },
         _listeners: topLevelListeners
       };
     })()

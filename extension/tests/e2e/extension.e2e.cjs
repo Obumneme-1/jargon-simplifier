@@ -294,6 +294,25 @@ async function startFixtureServer(dir) {
     });
     assert.equal(panelBg, 'rgb(248, 250, 252)', 'Expected #F8FAFC panel background: ' + panelBg);
 
+    // ---------- 8b. Clear highlights works even on a tab with a stale content script ----------
+    const clearPage = await context.newPage();
+    await clearPage.goto(`${extensionOrigin}/settings/settings.html`, {
+      waitUntil: 'domcontentloaded'
+    });
+    const clearResult = await clearPage.evaluate(async ({ targetUrl }) => {
+      const tabs = await chrome.tabs.query({});
+      const target = tabs.find((t) => t.url === targetUrl && Number.isInteger(t.id));
+      if (!target) {
+        throw new Error('Target tab not found: ' + targetUrl);
+      }
+      return chrome.runtime.sendMessage({ type: 'CLEAR_PAGE_HIGHLIGHTS', tabId: target.id });
+    }, { targetUrl: fixtureUrl });
+    assert.equal(clearResult.ok, true, 'Clearing highlights must succeed: ' + JSON.stringify(clearResult));
+    assert.deepEqual(clearResult.data, { cleared: true });
+    await fixturePage.waitForFunction(() => document.querySelectorAll('.jargon-simplifier-term').length === 0);
+    await fixturePage.waitForFunction(() => document.querySelector('.jargon-simplifier-panel') === null);
+    await clearPage.close();
+
     // ---------- 9. NVIDIA request hygiene ----------
     assert.equal(
       badRequests.length,

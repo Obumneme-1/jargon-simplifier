@@ -160,7 +160,10 @@
     clearPending = true;
     elements.clearButton.disabled = true;
     try {
-      const response = await sendTabMessage(activeTab.id, { type: 'CLEAR_UNDERLINES' });
+      const response = await sendMessage({
+        type: 'CLEAR_PAGE_HIGHLIGHTS',
+        tabId: activeTab.id
+      });
       if (!response || response.ok !== true) {
         throw new Error(response && response.error ? response.error : 'Unable to clear highlights.');
       }
@@ -191,9 +194,5 @@
 
   function sendMessage(message) {
     return chrome.runtime.sendMessage(message);
-  }
-
-  function sendTabMessage(tabId, message) {
-    return chrome.tabs.sendMessage(tabId, message);
   }
 })();

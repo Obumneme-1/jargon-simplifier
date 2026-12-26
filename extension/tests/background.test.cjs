@@ -50,6 +50,14 @@ test('every supported background message returns true and responds once with a s
       }
     },
     {
+      name: 'CLEAR_PAGE_HIGHLIGHTS',
+      message: { type: 'CLEAR_PAGE_HIGHLIGHTS', tabId: 42 },
+      setup: {},
+      validate(data) {
+        assert.deepEqual(data, { cleared: true });
+      }
+    },
+    {
       name: 'GET_EXPLANATION',
       message: { type: 'GET_EXPLANATION', word: ' API ', context: 'An API call.' },
       setup: {
@@ -169,6 +177,7 @@ test('invalid, unknown, and exceptional background requests fail exactly once', 
     { type: 'SAVE_SETTINGS', level: 'invalid', apiKey: 'key' },
     { type: 'SAVE_SETTINGS', level: 'simple', apiKey: 42 },
     { type: 'SCAN_PAGE', tabId: '42' },
+    { type: 'CLEAR_PAGE_HIGHLIGHTS', tabId: '42' },
     { type: 'GET_EXPLANATION', word: '   ' },
     { type: 'GET_EXPLANATION', word: 'API', context: 42 },
     { type: 'SAVE_GLOSSARY', word: 'API', explanation: '', comparison: 'x', level: 'simple' },
@@ -315,7 +324,7 @@ test('an invalid scan schema fails before the content script is asked to highlig
   assert.deepEqual(sentMessages, []);
 });
 
-test('scan sends a comprehensive prompt, scans up to 24000 characters, and normalizes term whitespace', async () => {
+test('scan sends a thorough prompt, scans up to 12000 characters, and normalizes term whitespace', async () => {
   const longText = 'x'.repeat(30000);
   const sentMessages = [];
   const executed = [];
@@ -342,15 +351,47 @@ test('scan sends a comprehensive prompt, scans up to 24000 characters, and norma
 
   const call = background.fetchMock.calls[0];
   const prompt = call.parsedBody.messages[0].content;
-  assert.match(prompt, /thorough and comprehensive/i);
-  assert.match(prompt, /up to 150 terms/);
-  assert.match(prompt, /Do not stop after only a few terms/i);
+  assert.match(prompt, /Be thorough/i);
+  assert.match(prompt, /up to 80 terms/);
+  assert.match(prompt, /do not stop after only a few/i);
   assert.match(prompt, /Copy each term exactly as it appears/i);
-  assert.equal(call.parsedBody.messages[1].content.length, 24000);
-  assert.deepEqual(JSON.parse(JSON.stringify(executed[1].args)), [24000]);
+  assert.equal(call.parsedBody.messages[1].content.length, 12000);
+  assert.deepEqual(JSON.parse(JSON.stringify(executed[1].args)), [12000]);
   assert.deepEqual(JSON.parse(JSON.stringify(sentMessages[0].message)), {
     type: 'UNDERLINE_JARGON',
     terms: ['REST API', 'API']
+  });
+});
+
+test('clearing highlights injects the content script and retries when the tab has no receiver', async () => {
+  const injected = [];
+  let sendAttempts = 0;
+  const background = loadBackground({
+    executeScript(injection) {
+      injected.push(injection);
+      return [{ result: null }];
+    },
+    sendTabMessage() {
+      sendAttempts += 1;
+      if (sendAttempts === 1) {
+        throw new Error('Could not establish connection. Receiving end does not exist.');
+      }
+      return { ok: true, data: { cleared: true } };
+    }
+  });
+  await background.flush();
+
+  const result = await invokeMessage(background, {
+    type: 'CLEAR_PAGE_HIGHLIGHTS',
+    tabId: 21
+  });
+  assert.equal(result.responseCount, 1);
+  assert.deepEqual(result.response, { ok: true, data: { cleared: true } });
+  assert.equal(sendAttempts, 2);
+  assert.equal(injected.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(injected[0])), {
+    target: { tabId: 21 },
+    files: ['content/content.js']
   });
 });
 
