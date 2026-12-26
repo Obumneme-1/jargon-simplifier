@@ -4,14 +4,15 @@
 Keep the Chrome extension in `C:\Users\user\Documents\simplify` working reliably: NVIDIA Nemotron 3.5 Lightning for fast (<9s) single-request scans/explanations, background-owned storage, write-only API key in Settings, reliable underlines/explanation panels, and all tests passing.
 
 ## Current state (all verified, committed)
-- **Git**: clean working tree on `master`; latest commit `38af40f` ("Keep saved API key in settings field and show saved state").
-- **Tests**: `npm test` → **39/39 pass** (24 static/background + 15 content), including deterministic build check.
-- **E2E**: updated for new model and Settings key behavior, but not run here (needs real Chrome). Run locally with `npm run test:e2e`.
+- **Git**: clean working tree on `master`; latest commit `cbd70ca` ("Underline more jargon with broader scan extraction").
+- **Tests**: `npm test` → **41/41 pass** (25 static/background + 16 content), including deterministic build check.
+- **E2E**: updated for model and Settings key behavior, but not run here (needs real Chrome). Run locally with `npm run test:e2e`.
 - **Model + speed** (`extension/src/background/background.js`):
   - Model: `nvidia/nemotron-3.5-lightning-30b-a3b` (NVIDIA hosted endpoint, currently 100% uptime, ~2–3s replies).
   - `chat_template_kwargs: { enable_thinking: false }` to disable its default thinking mode; no `reasoning_effort` field.
   - `temperature: 0.3`, `stream: false`, `response_format: { type: 'json_object' }`.
   - One request per scan / explanation, **9000ms timeout**, no retry/chunking/cancel machinery.
+  - Scan prompt asks for thorough/comprehensive jargon extraction (up to 150 terms) including technical concepts, acronyms, tools/frameworks, and words used technically; scan window is **24,000 characters** (`args` passed to `collectVisibleText`); multi-word terms have whitespace normalized.
   - Other NVIDIA catalog entries are degraded/disrupted; neutrally avoid `nemotron-3-ultra` (404/down) and disrupted models.
 - **Settings** (`extension/src/settings/settings.js` + `.html`):
   - Saves via background `GET_SETTINGS`/`SAVE_SETTINGS`; explanation level always persisted.
@@ -21,7 +22,7 @@ Keep the Chrome extension in `C:\Users\user\Documents\simplify` working reliably
   - Changing explanation level with an empty field preserves the existing stored key (omits `apiKey` from `SAVE_SETTINGS`).
   - Remove key clears storage, field, and hint; `TEST_AI_CONNECTION` tests the saved key.
   - Content-script senders are rejected by `GET_SETTINGS` (no key leak to pages).
-- **Content script** (`extension/src/content/content.js`): includes `<pre>`, no direct `chrome.storage` access, click race guarded, whole-word matching, trusted-click only.
+- **Content script** (`extension/src/content/content.js`): includes `<pre>`, no direct `chrome.storage` access, click race guarded, whole-word matching (case-insensitive, multi-word phrases tolerate arbitrary whitespace/line breaks), trusted-click only.
 - **Popup** (`extension/src/popup/popup.js`): no broken Cancel path; restricted-page status preserved.
 - **Test harness** (`extension/tests/helpers/fake-dom.cjs`): fixed `textContent` aggregation, compound/selector-list matching (correct `closest` semantics), dataset/attribute sync, `data-*` proxying, event capture/bubble dispatch, DocumentFragment splicing, `textContent` setter clearing children, and runtime message cloning for cross-realm deep equality.
 
@@ -31,7 +32,7 @@ Keep the Chrome extension in `C:\Users\user\Documents\simplify` working reliably
 - `extension/src/settings/settings.js` / `settings.html` — provider settings, key save UX
 - `extension/src/popup/popup.js`
 - `extension/extension/` — committed generated loadable artifact (unpacked extension root)
-- `extension/tests/content.test.cjs` — 15 content tests
+- `extension/tests/content.test.cjs` — 16 content tests
 - `extension/tests/background.test.cjs` — background model/request/error/storage tests
 - `extension/tests/helpers/fake-dom.cjs` — fake DOM used by content tests
 - `extension/tests/helpers/load-background.cjs`, `chrome-mock.cjs`, `fetch-mock.cjs`
@@ -41,7 +42,7 @@ Keep the Chrome extension in `C:\Users\user\Documents\simplify` working reliably
 ## How to run
 ```powershell
 cd C:\Users\user\Documents\simplify\extension
-npm test          # build + 24 static/background + 15 content = 39 tests
+npm test          # build + 25 static/background + 16 content = 41 tests
 npm run test:e2e  # build + real-Chrome Playwright (mock NVIDIA, needs local Chrome)
 ```
 Manual check: load unpacked `C:\Users\user\Documents\simplify\extension\extension` in `chrome://extensions`, open Settings, paste NVIDIA API key, click Save API key (field should stay masked and hint show saved), click Test connection, then scan a technical article and click an underlined term.
