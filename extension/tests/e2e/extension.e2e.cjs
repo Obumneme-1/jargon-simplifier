@@ -102,6 +102,16 @@ async function startFixtureServer(dir) {
       const el = document.querySelector('#settings-status');
       return el && el.textContent === 'Settings saved.';
     });
+    assert.equal(
+      await settingsPage.inputValue('input#apiKey'),
+      'fake-e2e-key-12345',
+      'Saved API key should stay masked in the field instead of disappearing'
+    );
+    assert.match(
+      await settingsPage.textContent('#api-key-state'),
+      /saved/i,
+      'Settings should show that the API key is saved'
+    );
     await settingsPage.click('button#test-connection-btn');
     await settingsPage.waitForFunction(() => {
       const el = document.querySelector('#settings-status');
@@ -236,6 +246,15 @@ async function startFixtureServer(dir) {
     await settingsPage2.goto(`${extensionOrigin}/settings/settings.html`, {
       waitUntil: 'domcontentloaded'
     });
+    await settingsPage2.waitForFunction(() => {
+      const el = document.querySelector('#api-key-state');
+      return el && /saved/i.test(el.textContent);
+    });
+    assert.equal(
+      await settingsPage2.inputValue('input#apiKey'),
+      '',
+      'Stored API key must not be echoed back after reopening settings'
+    );
 
     const getSettings = await settingsPage2.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_SETTINGS' }));
     assert.equal(getSettings.ok, true, 'GET_SETTINGS must succeed after reload');

@@ -4,6 +4,7 @@
   const elements = {
     form: document.getElementById('settings-form'),
     apiKey: document.getElementById('apiKey'),
+    apiKeyState: document.getElementById('api-key-state'),
     explanationLevel: document.getElementById('explanationLevel'),
     saveButton: document.getElementById('save-settings-btn'),
     removeKeyButton: document.getElementById('remove-key-btn'),
@@ -14,6 +15,7 @@
 
   let savePending = false;
   let testPending = false;
+  let hasSavedApiKey = false;
 
   document.addEventListener('DOMContentLoaded', initialize);
 
@@ -42,9 +44,24 @@
       const data = response.data || {};
       elements.explanationLevel.value = data.level || 'simple';
       // The stored key is intentionally never echoed back into the form.
-      elements.apiKey.value = data.hasApiKey ? '' : '';
+      hasSavedApiKey = Boolean(data.hasApiKey);
+      updateApiKeyState();
     } catch (error) {
       showStatus('Failed to load settings: ' + (error instanceof Error ? error.message : String(error)), true);
+    }
+  }
+
+  function updateApiKeyState() {
+    if (!elements.apiKeyState) {
+      return;
+    }
+    if (hasSavedApiKey) {
+      elements.apiKeyState.textContent =
+        'An API key is saved in this browser. Paste a new key only if you want to replace it.';
+      elements.apiKey.placeholder = 'API key saved - paste a new key to replace it';
+    } else {
+      elements.apiKeyState.textContent = 'No API key saved yet.';
+      elements.apiKey.placeholder = 'Paste your NVIDIA API key';
     }
   }
 
@@ -60,7 +77,7 @@
       showStatus('Please choose an explanation level.', true);
       return false;
     }
-    if (!apiKey) {
+    if (!apiKey && !hasSavedApiKey) {
       showStatus('Please enter your NVIDIA API key.', true);
       return false;
     }
@@ -70,16 +87,24 @@
     showStatus('Saving…', false);
 
     try {
-      const response = await chrome.runtime.sendMessage({
+      const message = {
         type: 'SAVE_SETTINGS',
-        level: explanationLevel,
-        apiKey
-      });
+        level: explanationLevel
+      };
+      if (apiKey) {
+        message.apiKey = apiKey;
+      }
+      const response = await chrome.runtime.sendMessage(message);
       if (!response || response.ok !== true) {
         throw new Error(response && response.error ? response.error : 'Failed to save settings.');
       }
+      hasSavedApiKey = Boolean(
+        response.data && typeof response.data.hasApiKey === 'boolean'
+          ? response.data.hasApiKey
+          : apiKey || hasSavedApiKey
+      );
+      updateApiKeyState();
       showStatus('Settings saved.', false);
-      elements.apiKey.value = '';
       return true;
     } catch (error) {
       showStatus('Failed to save settings: ' + (error instanceof Error ? error.message : String(error)), true);
@@ -110,7 +135,9 @@
         throw new Error(response && response.error ? response.error : 'Failed to remove key.');
       }
       showStatus('API key removed.', false);
+      hasSavedApiKey = false;
       elements.apiKey.value = '';
+      updateApiKeyState();
       return true;
     } catch (error) {
       showStatus('Failed to remove key: ' + (error instanceof Error ? error.message : String(error)), true);
