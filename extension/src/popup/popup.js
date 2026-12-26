@@ -15,6 +15,7 @@
   let activeTab = null;
   let scanPending = false;
   let clearPending = false;
+  let restrictedPage = false;
 
   // Pages where content scripts cannot be injected
   const RESTRICTED_SCHEMES = ['chrome:', 'chrome-extension:', 'edge:', 'moz-extension:', 'about:'];
@@ -44,7 +45,8 @@
       return;
     }
 
-    if (activeTab && isRestrictedPage(activeTab.url)) {
+    restrictedPage = Boolean(activeTab) && isRestrictedPage(activeTab.url);
+    if (restrictedPage) {
       showError('This page cannot be scanned (restricted page).');
       elements.scanButton.disabled = true;
       elements.clearButton.disabled = true;
@@ -57,6 +59,13 @@
     const response = await sendMessage({ type: 'GET_SETTINGS' });
     if (!response || response.ok !== true) {
       showError(response && response.error ? response.error : 'Unable to load Settings.');
+      return;
+    }
+
+    // Never overwrite a restricted-page error with a readiness message.
+    if (restrictedPage) {
+      elements.scanButton.disabled = true;
+      elements.clearButton.disabled = true;
       return;
     }
 
@@ -91,23 +100,22 @@
   }
 
   async function scanActiveTab() {
+    // Ignore clicks while a scan is in progress; no partial result is possible.
     if (scanPending) {
-      // User clicked while a scan is in progress: cancel it.
-      await cancelScan();
       return;
     }
     if (!activeTab || !Number.isInteger(activeTab.id)) {
       showError('This page cannot be scanned.');
       return;
     }
-    if (isRestrictedPage(activeTab.url)) {
+    if (restrictedPage) {
       showError('This page cannot be scanned (restricted page).');
       return;
     }
 
     scanPending = true;
-    elements.scanButton.disabled = false;
-    elements.scanButton.textContent = 'Cancel scanning';
+    elements.scanButton.disabled = true;
+    elements.scanButton.textContent = 'Scanning…';
     elements.clearButton.disabled = true;
     elements.statusIndicator.className = 'status-indicator';
     elements.statusText.textContent = 'Looking for technical terms…';
@@ -127,31 +135,12 @@
         count > 0 ? `Underlined ${count} technical term${count === 1 ? '' : 's'}.` : 'No jargon terms found.';
       elements.clearButton.disabled = false;
     } catch (error) {
-      if (scanPending) {
-        showError(error instanceof Error ? error.message : 'The page scan failed.');
-      }
+      showError(error instanceof Error ? error.message : 'The page scan failed.');
     } finally {
       scanPending = false;
       elements.scanButton.disabled = false;
       elements.scanButton.textContent = 'Scan this page';
       elements.clearButton.disabled = false;
-    }
-  }
-
-  async function cancelScan() {
-    if (!activeTab || !Number.isInteger(activeTab.id)) {
-      return;
-    }
-    scanPending = false;
-    elements.scanButton.textContent = 'Scan this page';
-    elements.statusText.textContent = 'Scan cancelled.';
-    try {
-      await sendMessage({
-        type: 'ABORT_SCAN',
-        tabId: activeTab.id
-      });
-    } catch (error) {
-      // Abort is best-effort.
     }
   }
 
@@ -163,7 +152,7 @@
       showError('This page cannot be updated.');
       return;
     }
-    if (isRestrictedPage(activeTab.url)) {
+    if (restrictedPage) {
       showError('This page cannot be updated (restricted page).');
       return;
     }

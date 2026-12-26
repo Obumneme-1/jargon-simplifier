@@ -4,18 +4,12 @@
   const elements = {
     form: document.getElementById('settings-form'),
     apiKey: document.getElementById('apiKey'),
-    endpointUrl: document.getElementById('endpointUrl'),
-    modelName: document.getElementById('modelName'),
     explanationLevel: document.getElementById('explanationLevel'),
     saveButton: document.getElementById('save-settings-btn'),
+    removeKeyButton: document.getElementById('remove-key-btn'),
     testButton: document.getElementById('test-connection-btn'),
     openGlossaryButton: document.getElementById('open-glossary-btn'),
     status: document.getElementById('settings-status')
-  };
-
-  const STORAGE_KEYS = {
-    apiKey: 'jargon_simplifier_api_key',
-    settings: 'jargon_simplifier_settings'
   };
 
   let savePending = false;
@@ -28,6 +22,11 @@
       event.preventDefault();
       void saveSettings();
     });
+    elements.saveButton.addEventListener('click', (event) => {
+      event.preventDefault();
+      void saveSettings();
+    });
+    elements.removeKeyButton.addEventListener('click', () => void removeKey());
     elements.testButton.addEventListener('click', () => void testConnection());
     elements.openGlossaryButton.addEventListener('click', openGlossary);
 
@@ -36,14 +35,14 @@
 
   async function loadSettings() {
     try {
-      const result = await chrome.storage.local.get([STORAGE_KEYS.settings, STORAGE_KEYS.apiKey]);
-      const settings = result[STORAGE_KEYS.settings] || {};
-      const apiKey = result[STORAGE_KEYS.apiKey] || '';
-
-      elements.explanationLevel.value = settings.explanationLevel || 'simple';
-      elements.endpointUrl.value = settings.endpointUrl || 'https://integrate.api.nvidia.com/v1';
-      elements.modelName.value = settings.modelName || 'nemotron-3-ultra';
-      elements.apiKey.value = apiKey;
+      const response = await chrome.runtime.sendMessage({ type: 'GET_SETTINGS' });
+      if (!response || response.ok !== true) {
+        throw new Error(response && response.error ? response.error : 'Unable to load settings.');
+      }
+      const data = response.data || {};
+      elements.explanationLevel.value = data.level || 'simple';
+      // The stored key is intentionally never echoed back into the form.
+      elements.apiKey.value = data.hasApiKey ? '' : '';
     } catch (error) {
       showStatus('Failed to load settings: ' + (error instanceof Error ? error.message : String(error)), true);
     }
@@ -55,12 +54,14 @@
     }
 
     const explanationLevel = elements.explanationLevel.value;
-    const endpointUrl = elements.endpointUrl.value.trim();
-    const modelName = elements.modelName.value.trim();
     const apiKey = elements.apiKey.value.trim();
 
-    if (!explanationLevel || !endpointUrl || !modelName || !apiKey) {
-      showStatus('Please fill in all required fields.', true);
+    if (!explanationLevel) {
+      showStatus('Please choose an explanation level.', true);
+      return false;
+    }
+    if (!apiKey) {
+      showStatus('Please enter your NVIDIA API key.', true);
       return false;
     }
 
@@ -69,19 +70,50 @@
     showStatus('Saving…', false);
 
     try {
-      await chrome.storage.local.set({
-        [STORAGE_KEYS.settings]: {
-          explanationLevel,
-          endpointUrl,
-          modelName
-        },
-        [STORAGE_KEYS.apiKey]: apiKey
+      const response = await chrome.runtime.sendMessage({
+        type: 'SAVE_SETTINGS',
+        level: explanationLevel,
+        apiKey
       });
-
-      showStatus('Settings saved successfully.', false);
+      if (!response || response.ok !== true) {
+        throw new Error(response && response.error ? response.error : 'Failed to save settings.');
+      }
+      showStatus('Settings saved.', false);
+      elements.apiKey.value = '';
       return true;
     } catch (error) {
       showStatus('Failed to save settings: ' + (error instanceof Error ? error.message : String(error)), true);
+      return false;
+    } finally {
+      savePending = false;
+      elements.saveButton.disabled = false;
+    }
+  }
+
+  async function removeKey() {
+    if (savePending) {
+      return false;
+    }
+    if (!confirm('Remove your saved NVIDIA API key?')) {
+      return false;
+    }
+    savePending = true;
+    elements.saveButton.disabled = true;
+    showStatus('Removing key…', false);
+    try {
+      const response = await chrome.runtime.sendMessage({
+        type: 'SAVE_SETTINGS',
+        level: elements.explanationLevel.value,
+        apiKey: ''
+      });
+      if (!response || response.ok !== true) {
+        throw new Error(response && response.error ? response.error : 'Failed to remove key.');
+      }
+      showStatus('API key removed.', false);
+      elements.apiKey.value = '';
+      return true;
+    } catch (error) {
+      showStatus('Failed to remove key: ' + (error instanceof Error ? error.message : String(error)), true);
       return false;
     } finally {
       savePending = false;
@@ -93,17 +125,9 @@
     if (testPending) {
       return;
     }
-
     testPending = true;
     elements.testButton.disabled = true;
     showStatus('Testing connection…', false);
-
-    const saved = await saveSettings();
-    if (!saved) {
-      testPending = false;
-      elements.testButton.disabled = false;
-      return;
-    }
 
     try {
       const response = await chrome.runtime.sendMessage({ type: 'TEST_AI_CONNECTION' });

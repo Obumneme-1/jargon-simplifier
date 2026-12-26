@@ -2,24 +2,17 @@
   'use strict';
 
   const NVIDIA_CHAT_COMPLETIONS_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
-  const NVIDIA_BASE_HOST = 'integrate.api.nvidia.com';
-  const DEFAULT_MODEL = 'nemotron-3-ultra';
-  const DEFAULT_TEMPERATURE = 0.3;
-  const DEFAULT_MAX_TOKENS = 4096;
-  const REQUEST_TIMEOUT_MS = 15000;
-  const MAX_RETRIES = 1;
-  const RETRY_BASE_DELAY_MS = 500;
-  const MAX_SCAN_TEXT_LENGTH = 35000;
+  const NVIDIA_MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+  const NVIDIA_TEMPERATURE = 0.3;
+  const REQUEST_TIMEOUT_MS = 9000;
+  const MAX_SCAN_TEXT_LENGTH = 12000;
   const MAX_CONTEXT_LENGTH = 400;
   const MAX_SCAN_TERMS = 500;
   const MAX_TERM_LENGTH = 200;
   const MAX_EXPLANATION_LENGTH = 5000;
-  const SCAN_CHUNK_SIZE = 6000;
-
-  // Default endpoint built at runtime to avoid static URL extraction
-  function getDefaultEndpoint() {
-    return 'https://' + NVIDIA_BASE_HOST + '/v1';
-  }
+  const SCAN_MAX_TOKENS = 2048;
+  const EXPLANATION_MAX_TOKENS = 1024;
+  const TEST_MAX_TOKENS = 32;
 
   const STORAGE_KEYS = Object.freeze({
     settings: 'jargon_simplifier_settings',
@@ -33,6 +26,7 @@
   const INVALID_REQUEST_MESSAGE = 'Invalid request.';
   const UNKNOWN_TYPE_MESSAGE = 'Unknown message type.';
   const INVALID_NVIDIA_RESPONSE_MESSAGE = 'NVIDIA returned an invalid response.';
+  const JSON_RESPONSE_FORMAT = Object.freeze({ type: 'json_object' });
 
   let storageMutationQueue = Promise.resolve();
   let initializationPromise = null;
@@ -40,7 +34,6 @@
   const explanationsInFlight = new Map();
   let connectionTestInFlight = null;
   const explanationCache = new Map();
-  const abortedScanTabIds = new Set();
 
   class RequestError extends Error {}
 
@@ -57,18 +50,20 @@
   });
 
   chrome.runtime.onInstalled.addListener(() => {
-    void initializeStorage();
+    initializeStorage().catch(() => undefined);
   });
 
-  void initializeStorage();
+  initializeStorage().catch(() => undefined);
 
   async function dispatchMessage(message, sender) {
-    if (!message || typeof message !== 'object' || Array.isArray(message)) {
+    if (!isPlainObject(message)) {
       throw new RequestError(INVALID_REQUEST_MESSAGE);
     }
     if (typeof message.type !== 'string' || !message.type) {
       throw new RequestError(INVALID_REQUEST_MESSAGE);
     }
+
+    await initializeStorage();
 
     switch (message.type) {
       case 'GET_SETTINGS':
@@ -77,8 +72,6 @@
         return saveSettings(message);
       case 'SCAN_PAGE':
         return scanPage(message);
-      case 'ABORT_SCAN':
-        return abortScan(message);
       case 'GET_EXPLANATION':
         return getExplanation(message);
       case 'SAVE_GLOSSARY':
@@ -100,10 +93,14 @@
     if (error instanceof RequestError) {
       return error.message;
     }
-    if (error && typeof error === 'object' && typeof error.message === 'string') {
+    if (error && typeof error === 'object' && typeof error.message === 'string' && error.name !== 'AbortError') {
       return error.message;
     }
     return 'Something went wrong.';
+  }
+
+  function isPlainObject(value) {
+    return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
   }
 
   function isTrustedExtensionSender(sender) {
@@ -142,31 +139,36 @@
   }
 
   async function saveSettings(message) {
-    const explanationLevel = message.level || message.explanationLevel;
-    if (
-      !VALID_LEVELS.includes(explanationLevel) ||
-      (message.endpointUrl !== undefined && typeof message.endpointUrl !== 'string') ||
-      (message.modelName !== undefined && typeof message.modelName !== 'string') ||
-      typeof message.apiKey !== 'string'
-    ) {
+    if (!VALID_LEVELS.includes(message.level)) {
+      throw new RequestError(INVALID_REQUEST_MESSAGE);
+    }
+    const hasApiKeyField = Object.prototype.hasOwnProperty.call(message, 'apiKey');
+    if (hasApiKeyField && typeof message.apiKey !== 'string') {
       throw new RequestError(INVALID_REQUEST_MESSAGE);
     }
 
-    const level = explanationLevel;
-    const endpointUrl = message.endpointUrl ? message.endpointUrl.trim() : getDefaultEndpoint();
-    const modelName = message.modelName ? message.modelName.trim() : DEFAULT_MODEL;
-    const apiKey = message.apiKey.trim();
-
-    if (!level || !endpointUrl || !modelName || !apiKey) {
-      throw new RequestError('All fields are required.');
+    const level = message.level;
+    let existingApiKey = '';
+    if (!hasApiKeyField) {
+      const existing = await storageGet([STORAGE_KEYS.apiKey]);
+      existingApiKey = normalizeApiKey(existing[STORAGE_KEYS.apiKey]);
     }
 
-    await storageSet({
-      [STORAGE_KEYS.settings]: { level, endpointUrl, modelName },
-      [STORAGE_KEYS.apiKey]: apiKey
-    });
+    const updates = {
+      [STORAGE_KEYS.settings]: { level }
+    };
+    if (hasApiKeyField) {
+      updates[STORAGE_KEYS.apiKey] = message.apiKey.trim();
+    }
 
-    return { level, hasApiKey: Boolean(apiKey) };
+    await storageSet(updates);
+    explanationCache.clear();
+
+    const effectiveApiKey = hasApiKeyField
+      ? updates[STORAGE_KEYS.apiKey]
+      : existingApiKey;
+
+    return { level, hasApiKey: Boolean(effectiveApiKey) };
   }
 
   async function scanPage(message) {
@@ -174,49 +176,67 @@
       throw new RequestError(INVALID_REQUEST_MESSAGE);
     }
 
-    abortedScanTabIds.delete(message.tabId);
     return runOnce(scansInFlight, message.tabId, () => performScan(message.tabId));
   }
 
-  async function abortScan(message) {
-    if (!Number.isInteger(message.tabId) || message.tabId < 0) {
-      throw new RequestError(INVALID_REQUEST_MESSAGE);
-    }
-    abortedScanTabIds.add(message.tabId);
-    return { aborted: true };
-  }
-
   async function performScan(tabId) {
-    const items = await storageGet([STORAGE_KEYS.apiKey, STORAGE_KEYS.knownWords, STORAGE_KEYS.settings]);
+    const items = await storageGet([
+      STORAGE_KEYS.apiKey,
+      STORAGE_KEYS.knownWords,
+      STORAGE_KEYS.settings
+    ]);
     const apiKey = normalizeApiKey(items[STORAGE_KEYS.apiKey]);
     if (!apiKey) {
       throw new RequestError('An API key is required. Open Settings to add one.');
     }
 
-    await executeScript({
-      target: { tabId },
-      files: ['content/content.js']
-    });
+    try {
+      await executeScript({
+        target: { tabId },
+        files: ['content/content.js']
+      });
+    } catch (error) {
+      throw new RequestError('Unable to scan this page.');
+    }
 
-    const executionResults = await executeScript({
-      target: { tabId },
-      func: collectVisibleText
-    });
+    let executionResults;
+    try {
+      executionResults = await executeScript({
+        target: { tabId },
+        func: collectVisibleText
+      });
+    } catch (error) {
+      throw new RequestError('Unable to scan this page.');
+    }
+
     const pageText = executionResults && executionResults[0] && executionResults[0].result;
     if (typeof pageText !== 'string' || !pageText.trim()) {
       throw new RequestError('No visible page text is available to scan.');
     }
 
     const settings = normalizeSettings(items[STORAGE_KEYS.settings]);
-    const modelTerms = await scanTextInChunks(tabId, apiKey, settings, pageText);
+    const scanContent = await callNvidiaAPI(
+      apiKey,
+      buildScanMessages(pageText.slice(0, MAX_SCAN_TEXT_LENGTH), settings.level),
+      {
+        maxTokens: SCAN_MAX_TOKENS,
+        responseFormat: JSON_RESPONSE_FORMAT
+      }
+    );
+    const modelTerms = parseScanTerms(scanContent);
     const knownWords = normalizeKnownWords(items[STORAGE_KEYS.knownWords]);
     const knownSet = new Set(knownWords);
     const terms = modelTerms.filter((term) => !knownSet.has(term.toLowerCase()));
 
-    const contentResponse = await sendTabMessage(tabId, {
-      type: 'UNDERLINE_JARGON',
-      terms
-    });
+    let contentResponse;
+    try {
+      contentResponse = await sendTabMessage(tabId, {
+        type: 'UNDERLINE_JARGON',
+        terms
+      });
+    } catch (error) {
+      throw new RequestError('The page could not be updated. Reload the page and try again.');
+    }
 
     if (!contentResponse || contentResponse.ok !== true) {
       throw new RequestError(
@@ -235,109 +255,72 @@
     };
   }
 
-  async function scanTextInChunks(tabId, apiKey, settings, pageText) {
-    const maxLength = Math.min(MAX_SCAN_TEXT_LENGTH, pageText.length);
-    const chunks = [];
-    let offset = 0;
-    while (offset < maxLength) {
-      chunks.push(pageText.slice(offset, offset + SCAN_CHUNK_SIZE));
-      offset += SCAN_CHUNK_SIZE;
-    }
-
-    const allTerms = [];
-    const seen = new Set();
-    let failedChunks = 0;
-    let lastChunkError = null;
-    for (const chunk of chunks) {
-      if (abortedScanTabIds.has(tabId)) {
-        break;
-      }
-      try {
-        const scanContent = await callNvidiaAPI(
-          apiKey,
-          settings,
-          buildScanMessages(chunk, settings.explanationLevel)
-        );
-        const modelTerms = parseScanTerms(scanContent);
-        for (const term of modelTerms) {
-          const key = term.toLowerCase();
-          if (!seen.has(key)) {
-            seen.add(key);
-            allTerms.push(term);
-          }
-        }
-      } catch (error) {
-        // A failed chunk should not abort the whole scan. Continue with the rest.
-        failedChunks += 1;
-        lastChunkError = error;
-        continue;
-      }
-    }
-    abortedScanTabIds.delete(tabId);
-
-    // If every chunk failed, the scan failed. Surface the last error.
-    if (failedChunks === chunks.length && chunks.length > 0) {
-      throw lastChunkError || new RequestError('Unable to scan this page. Try again.');
-    }
-
-    return allTerms;
-  }
-
   async function getExplanation(message) {
     if (typeof message.word !== 'string' || !message.word.trim()) {
+      throw new RequestError(INVALID_REQUEST_MESSAGE);
+    }
+    const word = message.word.trim();
+    if (word.length > MAX_TERM_LENGTH) {
       throw new RequestError(INVALID_REQUEST_MESSAGE);
     }
     if (message.context !== undefined && typeof message.context !== 'string') {
       throw new RequestError(INVALID_REQUEST_MESSAGE);
     }
 
-    const word = message.word.trim();
     const context = (message.context || '').slice(0, MAX_CONTEXT_LENGTH);
-    const cacheKey = `${word.toLowerCase()}\u0000${context}`;
+    const items = await storageGet([
+      STORAGE_KEYS.apiKey,
+      STORAGE_KEYS.settings,
+      STORAGE_KEYS.glossary
+    ]);
+    const settings = normalizeSettings(items[STORAGE_KEYS.settings]);
+    const cacheKey = `${word.toLowerCase()}\u0000${context}\u0000${settings.level}`;
 
-    // 1. Return from in-memory cache if available.
     if (explanationCache.has(cacheKey)) {
       return explanationCache.get(cacheKey);
     }
 
     return runOnce(explanationsInFlight, cacheKey, async () => {
-      // 2. Check saved glossary for an existing explanation (no API call needed).
-      const glossaryItems = await storageGet([STORAGE_KEYS.glossary]);
-      const glossary = Array.isArray(glossaryItems[STORAGE_KEYS.glossary])
-        ? glossaryItems[STORAGE_KEYS.glossary]
-        : [];
       const normalizedWord = word.toLowerCase();
+      const glossary = Array.isArray(items[STORAGE_KEYS.glossary])
+        ? items[STORAGE_KEYS.glossary]
+        : [];
       const saved = glossary.find(
         (entry) =>
-          entry &&
+          isPlainObject(entry) &&
           typeof entry.word === 'string' &&
-          entry.word.trim().toLowerCase() === normalizedWord
+          entry.word.trim().toLowerCase() === normalizedWord &&
+          entry.level === settings.level &&
+          typeof entry.explanation === 'string' &&
+          entry.explanation.trim() &&
+          typeof entry.comparison === 'string' &&
+          entry.comparison.trim()
       );
       if (saved) {
-        const result = {
-          word: saved.word,
-          explanation: saved.explanation,
-          comparison: saved.comparison,
-          level: saved.level || 'simple'
+        const savedResult = {
+          word: saved.word.trim(),
+          explanation: saved.explanation.trim(),
+          comparison: saved.comparison.trim(),
+          level: settings.level
         };
-        explanationCache.set(cacheKey, result);
-        return result;
+        explanationCache.set(cacheKey, savedResult);
+        return savedResult;
       }
 
-      // 3. Otherwise call the AI endpoint.
-      const items = await storageGet([STORAGE_KEYS.apiKey, STORAGE_KEYS.settings]);
       const apiKey = normalizeApiKey(items[STORAGE_KEYS.apiKey]);
       if (!apiKey) {
         throw new RequestError('An API key is required. Open Settings to add one.');
       }
 
-      const settings = normalizeSettings(items[STORAGE_KEYS.settings]);
-      const content = await callNvidiaAPI(
+      const explanationContent = await callNvidiaAPI(
         apiKey,
-        settings,
-        buildExplanationMessages(word, context, settings.explanationLevel)
+        buildExplanationMessages(word, context, settings.level),
+        {
+          maxTokens: EXPLANATION_MAX_TOKENS,
+          responseFormat: JSON_RESPONSE_FORMAT
+        }
       );
-      const explanation = parseExplanation(content);
+      const explanation = parseExplanation(explanationContent);
 
       const result = {
         word,
@@ -354,6 +337,7 @@
     if (
       typeof message.word !== 'string' ||
       !message.word.trim() ||
+      message.word.trim().length > MAX_TERM_LENGTH ||
       typeof message.explanation !== 'string' ||
       !message.explanation.trim() ||
       typeof message.comparison !== 'string' ||
@@ -380,7 +364,7 @@
       timestamp: Date.now()
     };
 
-    const savedRecord = await enqueueStorageMutation(async () => {
+    return enqueueStorageMutation(async () => {
       const items = await storageGet([STORAGE_KEYS.glossary]);
       const glossary = Array.isArray(items[STORAGE_KEYS.glossary])
         ? items[STORAGE_KEYS.glossary]
@@ -388,7 +372,7 @@
       const normalizedWord = record.word.toLowerCase();
       const existingIndex = glossary.findIndex(
         (entry) =>
-          entry &&
+          isPlainObject(entry) &&
           typeof entry.word === 'string' &&
           entry.word.trim().toLowerCase() === normalizedWord
       );
@@ -402,12 +386,14 @@
       await storageSet({ [STORAGE_KEYS.glossary]: glossary });
       return record;
     });
-
-    return savedRecord;
   }
 
   async function markKnown(message) {
-    if (typeof message.word !== 'string' || !message.word.trim()) {
+    if (
+      typeof message.word !== 'string' ||
+      !message.word.trim() ||
+      message.word.trim().length > MAX_TERM_LENGTH
+    ) {
       throw new RequestError(INVALID_REQUEST_MESSAGE);
     }
 
@@ -441,24 +427,29 @@
     }
 
     connectionTestInFlight = (async () => {
-      const items = await storageGet([STORAGE_KEYS.apiKey, STORAGE_KEYS.settings]);
+      const items = await storageGet([STORAGE_KEYS.apiKey]);
       const apiKey = normalizeApiKey(items[STORAGE_KEYS.apiKey]);
       if (!apiKey) {
         throw new RequestError('An API key is required. Open Settings to add one.');
       }
 
-      const settings = normalizeSettings(items[STORAGE_KEYS.settings]);
-
-      await callNvidiaAPI(apiKey, settings, [
-        {
-          role: 'system',
-          content: 'Reply with a short confirmation that the API connection works.'
-        },
-        {
-          role: 'user',
-          content: 'Test the connection.'
-        }
-      ]);
+      const content = await callNvidiaAPI(
+        apiKey,
+        [
+          {
+            role: 'system',
+            content: 'Reply with the single word OK.'
+          },
+          {
+            role: 'user',
+            content: 'Connection test.'
+          }
+        ],
+        { maxTokens: TEST_MAX_TOKENS }
+      );
+      if (!content.trim()) {
+        throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
+      }
       return { valid: true };
     })();
 
@@ -481,114 +472,83 @@
     return promise;
   }
 
-  function sleep(ms) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
-  }
-
-  // Unified API call with endpoint normalization, retries, and robust error handling
-  async function callNvidiaAPI(apiKey, settings, messages, customConfig = {}) {
-    // Normalize endpoint URL
-    let endpoint = (customConfig.endpointUrl || settings.endpointUrl || getDefaultEndpoint()).trim();
-    endpoint = endpoint.replace(/\/+$/, ''); // Remove trailing slashes
-    if (!endpoint.endsWith('/chat/completions')) {
-      endpoint = endpoint + '/chat/completions';
+  async function callNvidiaAPI(apiKey, messages, options = {}) {
+    const requestBody = {
+      model: NVIDIA_MODEL,
+      messages,
+      temperature: NVIDIA_TEMPERATURE,
+      max_tokens: options.maxTokens || EXPLANATION_MAX_TOKENS,
+      reasoning_effort: 'none',
+      stream: false
+    };
+    if (options.responseFormat) {
+      requestBody.response_format = options.responseFormat;
     }
 
-    const model = customConfig.modelName || settings.modelName || DEFAULT_MODEL;
-    const temperature = customConfig.temperature ?? DEFAULT_TEMPERATURE;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
-    let lastError = null;
-    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-
+    try {
+      let response;
       try {
-        const response = await fetch(endpoint, {
+        response = await fetch(NVIDIA_CHAT_COMPLETIONS_URL, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${apiKey.trim()}`
+            Authorization: `Bearer ${apiKey.trim()}`
           },
-          body: JSON.stringify({
-            model,
-            messages,
-            temperature
-          }),
+          body: JSON.stringify(requestBody),
           signal: controller.signal
         });
-
-        if (!response.ok) {
-          const status = response && Number.isInteger(response.status) ? response.status : 0;
-          let errorText = '';
-          try {
-            errorText = await response.text();
-          } catch {
-            // response.text() may not be available in test mocks.
-          }
-          throw new RequestError(`NVIDIA request failed with HTTP ${status}.`);
-        }
-
-        let payload;
-        try {
-          payload = await response.json();
-        } catch (error) {
-          throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
-        }
-
-        const content =
-          payload &&
-          payload.choices &&
-          payload.choices[0] &&
-          payload.choices[0].message &&
-          payload.choices[0].message.content;
-        if (typeof content !== 'string') {
-          throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
-        }
-
-        clearTimeout(timeoutId);
-        return content;
       } catch (error) {
-        clearTimeout(timeoutId);
-
-        // Convert timeout to a readable error message and do not retry.
         if (error && error.name === 'AbortError') {
           throw new RequestError('NVIDIA request timed out.');
         }
-        lastError = error;
-
-        // Do not retry on HTTP errors (4xx or 5xx), validation errors, or invalid response schemas.
-        // Only retry on raw network errors.
-        if (error instanceof RequestError) {
-          if (
-            error.message === INVALID_NVIDIA_RESPONSE_MESSAGE ||
-            error.message.startsWith('NVIDIA request failed with HTTP') ||
-            error.message === 'API request timed out.'
-          ) {
-            throw error;
-          }
-        }
-
-        if (attempt < MAX_RETRIES) {
-          await sleep(RETRY_BASE_DELAY_MS * (attempt + 1));
-          continue;
-        }
         throw new RequestError('NVIDIA request failed.');
       }
+
+      if (!response || !response.ok) {
+        const status = response && Number.isInteger(response.status) ? response.status : 0;
+        throw new RequestError(`NVIDIA request failed with HTTP ${status}.`);
+      }
+
+      let payload;
+      try {
+        payload = await response.json();
+      } catch (error) {
+        if (error && error.name === 'AbortError') {
+          throw new RequestError('NVIDIA request timed out.');
+        }
+        throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
+      }
+
+      const content =
+        payload &&
+        payload.choices &&
+        payload.choices[0] &&
+        payload.choices[0].message &&
+        payload.choices[0].message.content;
+      if (typeof content !== 'string') {
+        throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
+      }
+      return content;
+    } finally {
+      clearTimeout(timeoutId);
     }
-    throw lastError || new RequestError('Network error');
   }
 
   function buildScanMessages(text, level) {
+    const explanationLevel = VALID_LEVELS.includes(level) ? level : DEFAULT_LEVEL;
     return [
       {
         role: 'system',
         content:
           `You identify beginner-unfriendly technical jargon in web page text. ` +
-          `Task: Find technical terms, acronyms, and multi-word phrases that a beginner would not understand. ` +
-          `Include compound terms like "REST API", "OAuth 2.0 flow", "SHA-256 attestation", "MCP server". ` +
-          `Rules: Respond ONLY with a JSON array of strings. Each string is one term or phrase. No duplicates. ` +
-          `Do not include common everyday words. Explanation level: ${level}. ` +
-          `Extract terms from the text below only.`
+          `Find technical terms, acronyms, and multi-word phrases that a beginner would not understand, such as "REST API", "OAuth 2.0 flow", "SHA-256 attestation", or "MCP server". ` +
+          `Copy each term exactly as it appears in the text below so it can be matched on the page. ` +
+          `Do not include common everyday words. Return the most important terms first, at most 80 terms. ` +
+          `The reader wants explanations at a "${explanationLevel}" level. ` +
+          `Respond ONLY with a JSON object of the form {"terms": ["term one", "term two"]}.`
       },
       {
         role: 'user',
@@ -598,15 +558,16 @@
   }
 
   function buildExplanationMessages(word, context, level) {
+    const explanationLevel = VALID_LEVELS.includes(level) ? level : DEFAULT_LEVEL;
     return [
       {
         role: 'system',
         content:
-          `You explain technical terms in plain language. ` +
-          `Task: Explain the term "${word}" at a ${level} level. ` +
-          `Rules: Respond ONLY with a JSON object with two fields: "explanation" and "comparison". ` +
-          `"explanation": a plain-language definition a beginner can understand. Do not use jargon in the definition itself. ` +
-          `"comparison": a real-life analogy or everyday comparison that makes the term intuitive. ` +
+          `You explain technical terms to a curious beginner at a "${explanationLevel}" explanation level. ` +
+          `Explain the given term clearly and accurately using everyday language, without repeating jargon in the definition. ` +
+          `Then give a concrete real-life comparison or analogy that makes the term intuitive. ` +
+          `Keep each field to at most 80 words. ` +
+          `Respond ONLY with a JSON object of the form {"explanation": "plain-language definition", "comparison": "real-life analogy"}. ` +
           `Both fields must be non-empty strings.`
       },
       {
@@ -636,13 +597,21 @@
 
   function parseScanTerms(content) {
     const parsed = parseJsonContent(content);
-    if (!Array.isArray(parsed) || parsed.length > MAX_SCAN_TERMS) {
+    let rawTerms;
+    if (Array.isArray(parsed)) {
+      rawTerms = parsed;
+    } else if (isPlainObject(parsed) && Array.isArray(parsed.terms)) {
+      rawTerms = parsed.terms;
+    } else {
+      throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
+    }
+    if (rawTerms.length > MAX_SCAN_TERMS) {
       throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
     }
 
     const uniqueTerms = [];
     const seen = new Set();
-    for (const term of parsed) {
+    for (const term of rawTerms) {
       if (typeof term !== 'string') {
         throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
       }
@@ -661,7 +630,7 @@
 
   function parseExplanation(content) {
     const parsed = parseJsonContent(content);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    if (!isPlainObject(parsed)) {
       throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
     }
     if (
@@ -686,18 +655,16 @@
   }
 
   function normalizeSettings(value) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
-      return { level: DEFAULT_LEVEL, endpointUrl: getDefaultEndpoint(), modelName: DEFAULT_MODEL };
+    if (!isPlainObject(value)) {
+      return { level: DEFAULT_LEVEL };
     }
-    return {
-      level: VALID_LEVELS.includes(value.level) ? value.level : (VALID_LEVELS.includes(value.explanationLevel) ? value.explanationLevel : DEFAULT_LEVEL),
-      endpointUrl: typeof value.endpointUrl === 'string' && value.endpointUrl.trim()
-        ? value.endpointUrl.trim()
-        : getDefaultEndpoint(),
-      modelName: typeof value.modelName === 'string' && value.modelName.trim()
-        ? value.modelName.trim()
-        : DEFAULT_MODEL
-    };
+    if (VALID_LEVELS.includes(value.level)) {
+      return { level: value.level };
+    }
+    if (VALID_LEVELS.includes(value.explanationLevel)) {
+      return { level: value.explanationLevel };
+    }
+    return { level: DEFAULT_LEVEL };
   }
 
   function normalizeApiKey(value) {
@@ -727,6 +694,7 @@
     if (!initializationPromise) {
       initializationPromise = initializeStorageOnce().catch((error) => {
         initializationPromise = null;
+        throw error;
       });
     }
     return initializationPromise;
@@ -734,11 +702,10 @@
 
   async function initializeStorageOnce() {
     const items = await storageGet(Object.values(STORAGE_KEYS));
-    const legacySettings =
-      items[STORAGE_KEYS.settings] && typeof items[STORAGE_KEYS.settings] === 'object'
-        ? items[STORAGE_KEYS.settings]
-        : {};
-    const legacyApiKey = normalizeApiKey(legacySettings.apiKey);
+    const rawSettings = items[STORAGE_KEYS.settings];
+    const settings = normalizeSettings(rawSettings);
+    const rawSettingsObject = isPlainObject(rawSettings) ? rawSettings : {};
+    const legacyApiKey = normalizeApiKey(rawSettingsObject.apiKey);
     const hasStoredApiKey = Object.prototype.hasOwnProperty.call(items, STORAGE_KEYS.apiKey);
 
     if (!hasStoredApiKey && legacyApiKey) {
@@ -746,24 +713,11 @@
     }
 
     const writes = {};
-    const settings = normalizeSettings(items[STORAGE_KEYS.settings]);
-    const needsSettingsWrite =
-      !items[STORAGE_KEYS.settings] ||
-      typeof items[STORAGE_KEYS.settings] !== 'object' ||
-      items[STORAGE_KEYS.settings].level !== settings.level ||
-      Object.prototype.hasOwnProperty.call(items[STORAGE_KEYS.settings], 'apiKey');
-    if (needsSettingsWrite) {
-      // When migrating from legacy settings that lack endpointUrl/modelName,
-      // only preserve the level. Newer settings keep endpointUrl and modelName.
-      const originalSettings = items[STORAGE_KEYS.settings];
-      const hasEndpointOrModel = originalSettings &&
-        typeof originalSettings === 'object' &&
-        !Array.isArray(originalSettings) &&
-        (Object.prototype.hasOwnProperty.call(originalSettings, 'endpointUrl') ||
-         Object.prototype.hasOwnProperty.call(originalSettings, 'modelName'));
-      writes[STORAGE_KEYS.settings] = hasEndpointOrModel
-        ? settings
-        : { level: settings.level };
+    const settingsHasExtraFields =
+      Object.keys(rawSettingsObject).some((key) => key !== 'level') ||
+      rawSettingsObject.level !== settings.level;
+    if (!isPlainObject(rawSettings) || settingsHasExtraFields) {
+      writes[STORAGE_KEYS.settings] = { level: settings.level };
     }
 
     if (!hasStoredApiKey && !legacyApiKey) {
@@ -926,49 +880,64 @@
       return '';
     }
 
+    function isVisible(element) {
+      if (!element || typeof element.getClientRects !== 'function') {
+        return false;
+      }
+      if (element.getClientRects().length === 0) {
+        return false;
+      }
+      const style = window.getComputedStyle(element);
+      if (
+        style.display === 'none' ||
+        style.visibility === 'hidden' ||
+        style.visibility === 'collapse' ||
+        style.opacity === '0'
+      ) {
+        return false;
+      }
+      return true;
+    }
+
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    let text = '';
+    const parts = [];
+    let length = 0;
+    let previousParent = null;
+    let previousEndedWithSpace = true;
     let node = walker.nextNode();
 
     while (node) {
       const parent = node.parentElement;
       const value = node.textContent || '';
-      let visible = Boolean(parent && value.trim());
-
-      if (visible) {
-        const tagName = parent.tagName.toLowerCase();
-        if (excludedTags.has(tagName) || parent.closest('[hidden]')) {
-          visible = false;
-        }
-      }
-
-      if (visible) {
-        const style = window.getComputedStyle(parent);
-        if (
-          style.display === 'none' ||
-          style.visibility === 'hidden' ||
-          style.visibility === 'collapse' ||
-          style.opacity === '0'
-        ) {
-          visible = false;
-        }
-      }
-
-      if (visible) {
-        const remaining = maximumLength - text.length;
+      if (
+        parent &&
+        value.trim() &&
+        !excludedTags.has(parent.tagName.toLowerCase()) &&
+        !parent.closest('.jargon-simplifier-panel, [hidden]') &&
+        isVisible(parent)
+      ) {
+        const remaining = maximumLength - length;
         if (remaining <= 0) {
           break;
         }
-        text += value;
-        if (text.length >= maximumLength) {
-          text = text.slice(0, maximumLength);
+        let piece = value;
+        if (length > 0 && !previousEndedWithSpace && parent !== previousParent && !/^\s/.test(piece)) {
+          piece = ' ' + piece;
+        }
+        if (piece.length > remaining) {
+          piece = piece.slice(0, remaining);
+        }
+        parts.push(piece);
+        length += piece.length;
+        previousEndedWithSpace = /\s$/.test(piece);
+        previousParent = parent;
+        if (length >= maximumLength) {
           break;
         }
       }
-
       node = walker.nextNode();
     }
 
-    return text;
+    return parts.join('');
   }
 })();

@@ -5,9 +5,14 @@
   "description": "Chrome MV3 extension for scanning and explaining technical jargon.",
   "scripts": {
     "build": "node build.js",
-    "test": "npm run build && node --test tests/static.test.cjs tests/background.test.cjs"
+    "test": "npm run build && node --test tests/static.test.cjs tests/background.test.cjs tests/content.test.cjs",
+    "test:e2e": "npm run build && node tests/e2e/extension.e2e.cjs"
   },
   "engines": {
     "node": ">=18"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1",
+    "playwright-core": "^1.66.1"
   }
 }

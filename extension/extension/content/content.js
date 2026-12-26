@@ -13,13 +13,13 @@
   const MAX_TERMS = 500;
   const MAX_TERM_LENGTH = 200;
   const MAX_CONTEXT_LENGTH = 400;
-  const MAX_TEXT_LENGTH = 35000;
 
   let knownTerms = new Set();
   let explanationRequestId = 0;
   let activePanel = null;
   let activePanelTerm = '';
   let activeExplanation = null;
+  let activeExplanationRequestId = 0;
 
   class RequestError extends Error {}
 
@@ -111,6 +111,7 @@
     }
 
     removeAllUnderlines();
+    closeExplanationPanel();
     const termsToHighlight = normalizedTerms.filter(
       (term) => !knownTerms.has(term.toLowerCase())
     );
@@ -204,7 +205,7 @@
       'input',
       'select',
       'option',
-      'pre'
+      'br'
     ]);
     const nodes = [];
 
@@ -291,12 +292,13 @@
 
     const actionButton = target.closest(`.jargon-simplifier-action`);
     if (actionButton && activePanel && activePanel.contains(actionButton)) {
+      const currentRequestId = activeExplanationRequestId;
       event.preventDefault();
       event.stopPropagation();
       if (actionButton.dataset.action === 'save') {
-        await saveActiveExplanation(actionButton);
+        await saveActiveExplanation(currentRequestId);
       } else if (actionButton.dataset.action === 'known') {
-        await markActiveTermKnown(actionButton);
+        await markActiveTermKnown(currentRequestId);
       }
       return;
     }
@@ -316,6 +318,7 @@
     const requestId = ++explanationRequestId;
     activePanelTerm = word;
     activeExplanation = null;
+    activeExplanationRequestId = requestId;
 
     const panel = document.createElement('aside');
     panel.className = PANEL_CLASS;
@@ -452,8 +455,13 @@
     return text.slice(start, start + MAX_CONTEXT_LENGTH).trim();
   }
 
-  async function saveActiveExplanation(button) {
-    if (!activePanel || !activeExplanation || button.disabled) {
+  async function saveActiveExplanation(requestId) {
+    if (requestId !== activeExplanationRequestId || !activePanel || !activeExplanation) {
+      return;
+    }
+
+    const button = activePanel.querySelector('.jargon-simplifier-action[data-action="save"]');
+    if (!button || button.disabled) {
       return;
     }
 
@@ -485,8 +493,13 @@
     }
   }
 
-  async function markActiveTermKnown(button) {
-    if (!activePanel || !activeExplanation || button.disabled) {
+  async function markActiveTermKnown(requestId) {
+    if (requestId !== activeExplanationRequestId || !activePanel || !activeExplanation) {
+      return;
+    }
+
+    const button = activePanel.querySelector('.jargon-simplifier-action[data-action="known"]');
+    if (!button || button.disabled) {
       return;
     }
 
@@ -520,6 +533,7 @@
 
   function closeExplanationPanel() {
     explanationRequestId += 1;
+    activeExplanationRequestId += 1;
     if (activePanel && activePanel.parentNode) {
       activePanel.parentNode.removeChild(activePanel);
     }
