@@ -11,7 +11,6 @@
   const MAX_TERM_LENGTH = 200;
   const MAX_EXPLANATION_LENGTH = 5000;
   const SCAN_MAX_TOKENS = 2048;
-  const SCAN_PROMPT_TERM_LIMIT = 80;
   const EXPLANATION_MAX_TOKENS = 1024;
   const TEST_MAX_TOKENS = 32;
 
@@ -110,19 +109,15 @@
     if (!sender) {
       return true;
     }
-    if (sender.tab) {
-      return false;
-    }
     if (sender.id && chrome.runtime.id && sender.id !== chrome.runtime.id) {
       return false;
     }
-    if (sender.url) {
+    if (typeof sender.url === 'string' && sender.url) {
       const extensionBase = chrome.runtime.getURL('');
-      if (!sender.url.startsWith(extensionBase)) {
-        return false;
-      }
+      return sender.url.startsWith(extensionBase);
     }
-    return true;
+    // A sender without a URL that comes from a tab is a content script.
+    return !sender.tab;
   }
 
   async function getSettings(sender) {
@@ -581,12 +576,11 @@
       {
         role: 'system',
         content:
-          `You identify beginner-unfriendly technical jargon in web page text for a "${explanationLevel}" level reader. ` +
-          `Be thorough: list every distinct technical term, acronym, multi-word phrase, tool/library/framework name, and word used with a technical meaning that a beginner might not know. ` +
-          `Do not include common everyday words used normally and do not invent terms that are not in the text. ` +
-          `Copy each term exactly as it appears in the text below, including capitalization, plural form, punctuation, and hyphenation, so it can be matched on the page. ` +
-          `Use the shortest complete span that names the term (for example "REST API" rather than "the REST API endpoint"). If both a phrase and its acronym appear, include both. ` +
-          `Return every qualifying term you find, most important first, up to ${SCAN_PROMPT_TERM_LIMIT} terms (do not stop after only a few). ` +
+          `You identify beginner-unfriendly technical jargon in web page text. ` +
+          `Find technical terms, acronyms, and multi-word phrases that a beginner would not understand, such as "REST API", "OAuth 2.0 flow", "SHA-256 attestation", or "MCP server". ` +
+          `Copy each term exactly as it appears in the text below so it can be matched on the page. ` +
+          `Do not include common everyday words. Return the most important terms first, at most 80 terms. ` +
+          `The reader wants explanations at a "${explanationLevel}" level. ` +
           `Respond ONLY with a JSON object of the form {"terms": ["term one", "term two"]}.`
       },
       {

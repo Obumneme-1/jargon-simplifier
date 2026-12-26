@@ -47,6 +47,9 @@
       hasSavedApiKey = Boolean(data.hasApiKey);
       updateApiKeyState();
     } catch (error) {
+      if (elements.apiKeyState) {
+        elements.apiKeyState.textContent = 'Unable to check whether an API key is saved.';
+      }
       showStatus('Failed to load settings: ' + (error instanceof Error ? error.message : String(error)), true);
     }
   }

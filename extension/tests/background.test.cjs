@@ -324,7 +324,7 @@ test('an invalid scan schema fails before the content script is asked to highlig
   assert.deepEqual(sentMessages, []);
 });
 
-test('scan sends a thorough prompt, scans up to 12000 characters, and normalizes term whitespace', async () => {
+test('scan sends the known-fast prompt, scans up to 12000 characters, and normalizes term whitespace', async () => {
   const longText = 'x'.repeat(30000);
   const sentMessages = [];
   const executed = [];
@@ -351,10 +351,15 @@ test('scan sends a thorough prompt, scans up to 12000 characters, and normalizes
 
   const call = background.fetchMock.calls[0];
   const prompt = call.parsedBody.messages[0].content;
-  assert.match(prompt, /Be thorough/i);
-  assert.match(prompt, /up to 80 terms/);
-  assert.match(prompt, /do not stop after only a few/i);
-  assert.match(prompt, /Copy each term exactly as it appears/i);
+  assert.equal(
+    prompt,
+    'You identify beginner-unfriendly technical jargon in web page text. ' +
+      'Find technical terms, acronyms, and multi-word phrases that a beginner would not understand, such as "REST API", "OAuth 2.0 flow", "SHA-256 attestation", or "MCP server". ' +
+      'Copy each term exactly as it appears in the text below so it can be matched on the page. ' +
+      'Do not include common everyday words. Return the most important terms first, at most 80 terms. ' +
+      'The reader wants explanations at a "simple" level. ' +
+      'Respond ONLY with a JSON object of the form {"terms": ["term one", "term two"]}.'
+  );
   assert.equal(call.parsedBody.messages[1].content.length, 12000);
   assert.deepEqual(JSON.parse(JSON.stringify(executed[1].args)), [12000]);
   assert.deepEqual(JSON.parse(JSON.stringify(sentMessages[0].message)), {
@@ -519,6 +524,27 @@ test('GET_SETTINGS does not expose the API key to a content-script sender', asyn
   );
   assert.equal(result.responseCount, 1);
   assert.deepEqual(result.response, { ok: false, error: 'Invalid request.' });
+});
+
+test('GET_SETTINGS allows the Settings page when it is open in a browser tab', async () => {
+  const background = loadBackground({
+    initialStorage: { jargon_simplifier_api_key: 'saved-key' }
+  });
+  await background.flush();
+  const result = await invokeMessage(
+    background,
+    { type: 'GET_SETTINGS' },
+    {
+      id: 'test-extension-id',
+      tab: { id: 8, url: 'chrome-extension://test-extension-id/settings/settings.html' },
+      url: 'chrome-extension://test-extension-id/settings/settings.html'
+    }
+  );
+  assert.equal(result.responseCount, 1);
+  assert.deepEqual(result.response, {
+    ok: true,
+    data: { level: 'simple', apiKey: 'saved-key', hasApiKey: true }
+  });
 });
 
 test('legacy local data migrates without losing level, glossary, or known terms', async () => {
