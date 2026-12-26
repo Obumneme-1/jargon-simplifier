@@ -8,7 +8,8 @@
   const MAX_TERMS = 500;
   const MAX_TERM_LENGTH = 200;
   const MAX_CONTEXT_LENGTH = 400;
-  const MAX_HIGHLIGHT_TERMS = 60;
+  const MAX_HIGHLIGHT_TERMS = 80;
+  const MAX_OCCURRENCES_PER_TERM = 2;
   const EXCLUDED_ANCESTOR_SELECTOR =
     'nav, header, footer, aside, button, [role="navigation"], [role="banner"], ' +
     '[role="contentinfo"], [role="complementary"], [role="search"], ' +
@@ -188,7 +189,7 @@
     );
 
     const textNodes = collectVisibleTextNodes();
-    const underlinedTerms = new Set();
+    const underlinedTermCounts = new Map();
     let count = 0;
 
     for (const node of textNodes) {
@@ -204,10 +205,11 @@
       let replaced = false;
       for (const match of text.matchAll(matcher)) {
         const termKey = match[0].trim().replace(/\s+/g, ' ').toLowerCase();
-        if (underlinedTerms.has(termKey)) {
+        const seenCount = underlinedTermCounts.get(termKey) || 0;
+        if (seenCount >= MAX_OCCURRENCES_PER_TERM) {
           continue;
         }
-        underlinedTerms.add(termKey);
+        underlinedTermCounts.set(termKey, seenCount + 1);
         const matchIndex = match.index;
         if (matchIndex > cursor) {
           fragment.appendChild(document.createTextNode(text.slice(cursor, matchIndex)));

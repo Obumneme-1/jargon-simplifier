@@ -10,7 +10,7 @@
   const MAX_SCAN_TERMS = 500;
   const MAX_TERM_LENGTH = 200;
   const MAX_EXPLANATION_LENGTH = 5000;
-  const SCAN_MAX_TOKENS = 256;
+  const SCAN_MAX_TOKENS = 384;
   const EXPLANATION_MAX_TOKENS = 1024;
   const TEST_MAX_TOKENS = 32;
 
@@ -586,7 +586,7 @@
           `Ignore navigation, menus, and generic page labels such as "docs", "documentation", "guide", or "tutorial". ` +
           `Find technical terms, acronyms, and multi-word phrases that a beginner would not understand, such as "REST API", "OAuth 2.0 flow", "SHA-256 attestation", or "MCP server". ` +
           `Copy each term exactly as it appears in the text below so it can be matched on the page. ` +
-          `Do not include common everyday words. Return the most important terms first, at most 40 terms. ` +
+          `Do not include common everyday words. Return the most important terms first, at most 60 terms. ` +
           `The reader wants explanations at a "${explanationLevel}" level. ` +
           `Respond ONLY with compact JSON of the form {"terms":["term one","term two"]}.`
       },

@@ -358,11 +358,11 @@ test('scan sends the bounded-output prompt, scans up to 12000 characters, and no
       'Ignore navigation, menus, and generic page labels such as "docs", "documentation", "guide", or "tutorial". ' +
       'Find technical terms, acronyms, and multi-word phrases that a beginner would not understand, such as "REST API", "OAuth 2.0 flow", "SHA-256 attestation", or "MCP server". ' +
       'Copy each term exactly as it appears in the text below so it can be matched on the page. ' +
-      'Do not include common everyday words. Return the most important terms first, at most 40 terms. ' +
+      'Do not include common everyday words. Return the most important terms first, at most 60 terms. ' +
       'The reader wants explanations at a "simple" level. ' +
       'Respond ONLY with compact JSON of the form {"terms":["term one","term two"]}.'
   );
-  assert.equal(call.parsedBody.max_tokens, 256);
+  assert.equal(call.parsedBody.max_tokens, 384);
   assert.equal(call.parsedBody.messages[1].content.length, 12000);
   assert.deepEqual(JSON.parse(JSON.stringify(executed[1].args)), [12000]);
   assert.deepEqual(JSON.parse(JSON.stringify(sentMessages[0].message)), {

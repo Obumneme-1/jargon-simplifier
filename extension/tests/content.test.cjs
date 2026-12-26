@@ -137,7 +137,7 @@ test('every content listener call returns true and responds exactly once', async
   }
 });
 
-test('UNDERLINE_JARGON wraps the first occurrence of each term and returns the count', async () => {
+test('UNDERLINE_JARGON wraps up to two occurrences of each term and returns the count', async () => {
   const { listener, sent } = loadContent();
   const para = document.createElement('p');
   para.appendChild(document.createTextNode('The API is great and the API cache helps.'));
@@ -146,18 +146,20 @@ test('UNDERLINE_JARGON wraps the first occurrence of each term and returns the c
   const result = await respondOnce(listener, { type: 'UNDERLINE_JARGON', terms: ['API', 'cache'] });
   assert.equal(result.returned, true);
   assert.equal(result.responses.length, 1);
-  assert.deepEqual(result.responses[0], { ok: true, data: { count: 2 } });
+  assert.deepEqual(result.responses[0], { ok: true, data: { count: 3 } });
 
   const spans = document.querySelectorAll('.jargon-simplifier-term');
-  assert.equal(spans.length, 2);
+  assert.equal(spans.length, 3);
   assert.equal(spans[0].dataset.jargonTerm, 'API');
   assert.equal(spans[0].textContent, 'API');
-  assert.equal(spans[1].dataset.jargonTerm, 'cache');
-  assert.equal(spans[1].textContent, 'cache');
+  assert.equal(spans[1].dataset.jargonTerm, 'API');
+  assert.equal(spans[1].textContent, 'API');
+  assert.equal(spans[2].dataset.jargonTerm, 'cache');
+  assert.equal(spans[2].textContent, 'cache');
   assert.equal(sent.length, 0);
 });
 
-test('repeated occurrences of the same term are not underlined over and over', async () => {
+test('repeated occurrences of the same term are capped instead of underlined everywhere', async () => {
   const { listener } = loadContent();
   const para = document.createElement('p');
   para.appendChild(document.createTextNode('docs docs API docs API docs'));
@@ -167,13 +169,13 @@ test('repeated occurrences of the same term are not underlined over and over', a
     type: 'UNDERLINE_JARGON',
     terms: ['docs', 'API']
   });
-  assert.deepEqual(result.responses[0], { ok: true, data: { count: 2 } });
+  assert.deepEqual(result.responses[0], { ok: true, data: { count: 4 } });
 
   const spans = document.querySelectorAll('.jargon-simplifier-term');
-  assert.equal(spans.length, 2);
+  assert.equal(spans.length, 4);
   assert.deepEqual(
     spans.map((span) => span.textContent),
-    ['docs', 'API']
+    ['docs', 'docs', 'API', 'API']
   );
 });
 
@@ -212,13 +214,13 @@ test('underlines article content only and skips navigation and page chrome', asy
     type: 'UNDERLINE_JARGON',
     terms: ['API', 'docs']
   });
-  assert.deepEqual(result.responses[0], { ok: true, data: { count: 2 } });
+  assert.deepEqual(result.responses[0], { ok: true, data: { count: 3 } });
 
   const spans = document.querySelectorAll('.jargon-simplifier-term');
-  assert.equal(spans.length, 2);
+  assert.equal(spans.length, 3);
   assert.deepEqual(
     spans.map((span) => span.textContent),
-    ['API', 'docs']
+    ['API', 'API', 'docs']
   );
   for (const span of spans) {
     assert.equal(span.closest('nav'), null);
@@ -254,11 +256,12 @@ test('multi-word terms match across whitespace and line breaks', async () => {
   document.body.appendChild(para);
 
   const result = await respondOnce(listener, { type: 'UNDERLINE_JARGON', terms: ['REST API'] });
-  assert.deepEqual(result.responses[0], { ok: true, data: { count: 1 } });
+  assert.deepEqual(result.responses[0], { ok: true, data: { count: 2 } });
 
   const spans = document.querySelectorAll('.jargon-simplifier-term');
-  assert.equal(spans.length, 1);
+  assert.equal(spans.length, 2);
   assert.equal(spans[0].textContent, 'REST\n   API');
+  assert.equal(spans[1].textContent, 'rest\u00a0api');
 });
 
 test('known terms are not underlined and underlines are removed when a term becomes known', async () => {
