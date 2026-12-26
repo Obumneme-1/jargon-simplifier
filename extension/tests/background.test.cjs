@@ -325,7 +325,7 @@ test('an invalid scan schema fails before the content script is asked to highlig
   assert.deepEqual(sentMessages, []);
 });
 
-test('scan sends the bounded-output prompt, scans up to 12000 characters, and normalizes term whitespace', async () => {
+test('scan sends the bounded-output prompt, scans up to 16000 characters, and normalizes term whitespace', async () => {
   const longText = 'x'.repeat(30000);
   const sentMessages = [];
   const executed = [];
@@ -356,15 +356,15 @@ test('scan sends the bounded-output prompt, scans up to 12000 characters, and no
     prompt,
     'You identify beginner-unfriendly technical jargon in web page text. ' +
       'Ignore navigation, menus, and generic page labels such as "docs", "documentation", "guide", or "tutorial". ' +
-      'Find technical terms, acronyms, and multi-word phrases that a beginner would not understand, such as "REST API", "OAuth 2.0 flow", "SHA-256 attestation", or "MCP server". ' +
+      'Be thorough and list every distinct technical term, acronym, multi-word phrase, and tool/library/framework name a beginner would not understand, without inventing terms. ' +
       'Copy each term exactly as it appears in the text below so it can be matched on the page. ' +
-      'Do not include common everyday words. Return the most important terms first, at most 60 terms. ' +
+      'Do not include common everyday words. Return the most important terms first, at most 120 terms. ' +
       'The reader wants explanations at a "simple" level. ' +
       'Respond ONLY with compact JSON of the form {"terms":["term one","term two"]}.'
   );
-  assert.equal(call.parsedBody.max_tokens, 384);
-  assert.equal(call.parsedBody.messages[1].content.length, 12000);
-  assert.deepEqual(JSON.parse(JSON.stringify(executed[1].args)), [12000]);
+  assert.equal(call.parsedBody.max_tokens, 768);
+  assert.equal(call.parsedBody.messages[1].content.length, 16000);
+  assert.deepEqual(JSON.parse(JSON.stringify(executed[1].args)), [16000]);
   assert.deepEqual(JSON.parse(JSON.stringify(sentMessages[0].message)), {
     type: 'UNDERLINE_JARGON',
     terms: ['REST API', 'API']
@@ -476,7 +476,7 @@ test('background page-text collection prefers article content and skips navigati
     RegExp,
     console
   });
-  const collected = vm.runInContext(`(${collectPageText.toString()})(12000)`, context);
+  const collected = vm.runInContext(`(${collectPageText.toString()})(16000)`, context);
   assert.equal(collected, 'API docs explain APIs.');
 });
 

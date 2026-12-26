@@ -4,13 +4,13 @@
   const NVIDIA_CHAT_COMPLETIONS_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
   const NVIDIA_MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
   const NVIDIA_TEMPERATURE = 0.3;
-  const REQUEST_TIMEOUT_MS = 9000;
-  const MAX_SCAN_TEXT_LENGTH = 12000;
+  const REQUEST_TIMEOUT_MS = 25000;
+  const MAX_SCAN_TEXT_LENGTH = 16000;
   const MAX_CONTEXT_LENGTH = 400;
   const MAX_SCAN_TERMS = 500;
   const MAX_TERM_LENGTH = 200;
   const MAX_EXPLANATION_LENGTH = 5000;
-  const SCAN_MAX_TOKENS = 384;
+  const SCAN_MAX_TOKENS = 768;
   const EXPLANATION_MAX_TOKENS = 1024;
   const TEST_MAX_TOKENS = 32;
 
@@ -584,9 +584,9 @@
         content:
           `You identify beginner-unfriendly technical jargon in web page text. ` +
           `Ignore navigation, menus, and generic page labels such as "docs", "documentation", "guide", or "tutorial". ` +
-          `Find technical terms, acronyms, and multi-word phrases that a beginner would not understand, such as "REST API", "OAuth 2.0 flow", "SHA-256 attestation", or "MCP server". ` +
+          `Be thorough and list every distinct technical term, acronym, multi-word phrase, and tool/library/framework name a beginner would not understand, without inventing terms. ` +
           `Copy each term exactly as it appears in the text below so it can be matched on the page. ` +
-          `Do not include common everyday words. Return the most important terms first, at most 60 terms. ` +
+          `Do not include common everyday words. Return the most important terms first, at most 120 terms. ` +
           `The reader wants explanations at a "${explanationLevel}" level. ` +
           `Respond ONLY with compact JSON of the form {"terms":["term one","term two"]}.`
       },
@@ -989,7 +989,7 @@
       '[role="contentinfo"], [role="complementary"], [role="search"], ' +
       '[aria-hidden="true"], [hidden]';
     const limit =
-      Number.isInteger(maximumLength) && maximumLength > 0 ? maximumLength : 12000;
+      Number.isInteger(maximumLength) && maximumLength > 0 ? maximumLength : 16000;
 
     if (!document.body) {
       return '';

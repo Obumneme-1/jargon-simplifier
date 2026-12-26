@@ -8,7 +8,7 @@
   const MAX_TERMS = 500;
   const MAX_TERM_LENGTH = 200;
   const MAX_CONTEXT_LENGTH = 400;
-  const MAX_HIGHLIGHT_TERMS = 80;
+  const MAX_HIGHLIGHT_TERMS = 150;
   const MAX_OCCURRENCES_PER_TERM = 2;
   const EXCLUDED_ANCESTOR_SELECTOR =
     'nav, header, footer, aside, button, [role="navigation"], [role="banner"], ' +
