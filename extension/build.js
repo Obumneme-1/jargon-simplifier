@@ -27,8 +27,8 @@ const productionFiles = Object.freeze([
 ]);
 
 const expectedPermissions = ['storage', 'activeTab', 'scripting'];
-const expectedHostPermissions = ['https://integrate.api.nvidia.com/*', '<all_urls>'];
-const nvidiaEndpoint = 'https://integrate.api.nvidia.com/v1/chat/completions';
+const expectedHostPermissions = ['https://jargon-simplifier-proxy.clintonmadu800.workers.dev/*', '<all_urls>'];
+const proxyEndpoint = 'https://jargon-simplifier-proxy.clintonmadu800.workers.dev';
 
 build();
 
@@ -107,11 +107,11 @@ function validateArtifact(directory) {
     'utf8'
   );
   const fetchCount = (backgroundSource.match(/\bfetch\s*\(/g) || []).length;
-  if (fetchCount !== 1 || !backgroundSource.includes(nvidiaEndpoint)) {
+  if (fetchCount !== 1 || !backgroundSource.includes(proxyEndpoint)) {
     throw new Error('The background must contain exactly one NVIDIA chat-completions fetch call.');
   }
   const backgroundUrls = backgroundSource.match(/https?:\/\/[^\s'"`]+/g) || [];
-  if (backgroundUrls.some((url) => !url.startsWith(nvidiaEndpoint))) {
+  if (backgroundUrls.some((url) => !url.startsWith(proxyEndpoint))) {
     throw new Error('The background may only use the fixed NVIDIA endpoint.');
   }
 

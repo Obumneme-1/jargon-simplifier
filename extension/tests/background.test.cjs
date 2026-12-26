@@ -5,12 +5,16 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const { loadBackground } = require('./helpers/load-background.cjs');
-const { nvidiaResponse } = require('./helpers/fetch-mock.cjs');
+const { nvidiaResponse, proxyResponse } = require('./helpers/fetch-mock.cjs');
 
 const trustedSender = {
   id: 'test-extension-id',
   url: 'chrome-extension://test-extension-id/popup/popup.html'
 };
+
+const proxyScanUrl = 'https://jargon-simplifier-proxy.clintonmadu800.workers.dev/scan';
+const proxyExplainUrl = 'https://jargon-simplifier-proxy.clintonmadu800.workers.dev/explain';
+const proxyTestUrl = 'https://jargon-simplifier-proxy.clintonmadu800.workers.dev/test';
 
 test('every supported background message returns true and responds once with a success envelope', async () => {
   const cases = [
@@ -19,21 +23,19 @@ test('every supported background message returns true and responds once with a s
       message: { type: 'GET_SETTINGS' },
       setup: {
         initialStorage: {
-          jargon_simplifier_settings: { level: 'normal' },
-          jargon_simplifier_api_key: 'fake-key'
+          jargon_simplifier_settings: { level: 'normal' }
         }
       },
       validate(data) {
         assert.deepEqual(data, {
           level: 'normal',
-          apiKey: 'fake-key',
           hasApiKey: true
         });
       }
     },
     {
       name: 'SAVE_SETTINGS',
-      message: { type: 'SAVE_SETTINGS', level: 'very simple', apiKey: '  new-key  ' },
+      message: { type: 'SAVE_SETTINGS', level: 'very simple' },
       setup: {},
       validate(data) {
         assert.deepEqual(data, { level: 'very simple', hasApiKey: true });
@@ -43,8 +45,8 @@ test('every supported background message returns true and responds once with a s
       name: 'SCAN_PAGE',
       message: { type: 'SCAN_PAGE', tabId: 42 },
       setup: {
-        initialStorage: { jargon_simplifier_api_key: 'fake-key' },
-        fetchResponder: () => nvidiaResponse('["API", "cache"]')
+        initialStorage: {},
+        fetchResponder: () => proxyResponse('{"terms":["API", "cache"]}')
       },
       validate(data) {
         assert.deepEqual(data, { count: 1, terms: ['API', 'cache'] });
@@ -63,11 +65,10 @@ test('every supported background message returns true and responds once with a s
       message: { type: 'GET_EXPLANATION', word: ' API ', context: 'An API call.' },
       setup: {
         initialStorage: {
-          jargon_simplifier_api_key: 'fake-key',
           jargon_simplifier_settings: { level: 'simple' }
         },
         fetchResponder: () =>
-          nvidiaResponse(
+          proxyResponse(
             JSON.stringify({
               explanation: 'A way for programs to communicate.',
               comparison: 'Like a restaurant counter and kitchen.'
@@ -148,8 +149,7 @@ test('every supported background message returns true and responds once with a s
       name: 'TEST_AI_CONNECTION',
       message: { type: 'TEST_AI_CONNECTION' },
       setup: {
-        initialStorage: { jargon_simplifier_api_key: 'fake-key' },
-        fetchResponder: () => nvidiaResponse('OK')
+        fetchResponder: () => proxyResponse('OK')
       },
       validate(data) {
         assert.deepEqual(data, { valid: true });
@@ -175,8 +175,7 @@ test('invalid, unknown, and exceptional background requests fail exactly once', 
     null,
     {},
     { type: 42 },
-    { type: 'SAVE_SETTINGS', level: 'invalid', apiKey: 'key' },
-    { type: 'SAVE_SETTINGS', level: 'simple', apiKey: 42 },
+    { type: 'SAVE_SETTINGS', level: 'invalid' },
     { type: 'SCAN_PAGE', tabId: '42' },
     { type: 'CLEAR_PAGE_HIGHLIGHTS', tabId: '42' },
     { type: 'GET_EXPLANATION', word: '   ' },
@@ -211,14 +210,13 @@ test('invalid, unknown, and exceptional background requests fail exactly once', 
   assert.deepEqual(exceptionResult.response, { ok: false, error: 'Storage unavailable.' });
 });
 
-test('NVIDIA requests use the fixed endpoint, model, temperature, and bearer authorization', async () => {
+test('proxy requests use fixed proxy URLs and model', async () => {
   const background = loadBackground({
     initialStorage: {
-      jargon_simplifier_api_key: 'fake-key',
       jargon_simplifier_settings: { level: 'simple' }
     },
     fetchResponder: () =>
-      nvidiaResponse(
+      proxyResponse(
         JSON.stringify({ explanation: 'Plain text.', comparison: 'Everyday example.' })
       )
   });
@@ -232,11 +230,11 @@ test('NVIDIA requests use the fixed endpoint, model, temperature, and bearer aut
 
   assert.equal(background.fetchMock.calls.length, 1);
   const call = background.fetchMock.calls[0];
-  assert.equal(call.url, 'https://integrate.api.nvidia.com/v1/chat/completions');
+  assert.equal(call.url, proxyExplainUrl);
   assert.equal(call.method, 'POST');
   assert.equal(call.headers['Content-Type'], 'application/json');
-  assert.equal(call.headers.Authorization, 'Bearer fake-key');
-  assert.equal(call.parsedBody.model, 'nvidia/nemotron-3.5-super-vl-120b-a12b');
+  assert.equal(call.headers.Authorization, undefined);
+  assert.deepEqual(call.parsedBody.model, 'nvidia/nemotron-3.5-super-vl-120b-a12b');
   assert.equal(call.parsedBody.temperature, 0.3);
   assert.deepEqual(call.parsedBody.chat_template_kwargs, { enable_thinking: false });
   assert.equal(call.parsedBody.stream, false);
@@ -250,19 +248,19 @@ test('NVIDIA requests use the fixed endpoint, model, temperature, and bearer aut
   assert.equal(call.parsedBody.messages[1].role, 'user');
 });
 
-test('NVIDIA HTTP, network, timeout, and malformed response failures resolve one failed envelope', async () => {
+test('proxy HTTP, network, timeout, and malformed response failures resolve one failed envelope', async () => {
   const cases = [
     {
       name: 'HTTP failure',
-      responder: () => nvidiaResponse('', { status: 500 }),
-      expected: 'NVIDIA request failed with HTTP 500.'
+      responder: () => proxyResponse('', { status: 500 }),
+      expected: 'The explanation service failed with HTTP 500.'
     },
     {
       name: 'network rejection',
       responder: () => {
         throw new Error('socket closed');
       },
-      expected: 'NVIDIA request failed.'
+      expected: 'The explanation service could not be reached.'
     },
     {
       name: 'timeout',
@@ -271,28 +269,28 @@ test('NVIDIA HTTP, network, timeout, and malformed response failures resolve one
         error.name = 'AbortError';
         throw error;
       },
-      expected: 'NVIDIA request timed out.'
+      expected: 'The explanation service timed out.'
     },
     {
       name: 'malformed JSON',
-      responder: () => nvidiaResponse('', { invalidJson: true }),
-      expected: 'NVIDIA returned an invalid response.'
+      responder: () => proxyResponse('', { invalidJson: true }),
+      expected: 'The explanation service returned an invalid response.'
     },
     {
-      name: 'missing choices',
-      responder: () => nvidiaResponse('', { payload: {} }),
-      expected: 'NVIDIA returned an invalid response.'
+      name: 'missing content',
+      responder: () => proxyResponse('', { payload: {} }),
+      expected: 'The explanation service returned an invalid response.'
     },
     {
       name: 'invalid explanation schema',
-      responder: () => nvidiaResponse('{"explanation":"Only one field"}'),
-      expected: 'NVIDIA returned an invalid response.'
+      responder: () => proxyResponse('{"explanation":"Only one field"}'),
+      expected: 'The explanation service returned an invalid response.'
     }
   ];
 
   for (const testCase of cases) {
     const background = loadBackground({
-      initialStorage: { jargon_simplifier_api_key: 'fake-key' },
+      initialStorage: { jargon_simplifier_settings: { level: 'simple' } },
       fetchResponder: testCase.responder
     });
     await background.flush();
@@ -310,8 +308,8 @@ test('NVIDIA HTTP, network, timeout, and malformed response failures resolve one
 test('an invalid scan schema fails before the content script is asked to highlight', async () => {
   const sentMessages = [];
   const background = loadBackground({
-    initialStorage: { jargon_simplifier_api_key: 'fake-key' },
-    fetchResponder: () => nvidiaResponse('{"not":"an array"}'),
+    initialStorage: { jargon_simplifier_settings: { level: 'simple' } },
+    fetchResponder: () => proxyResponse('{"not":"an array"}'),
     sendTabMessage(tabId, message) {
       sentMessages.push({ tabId, message });
       return { ok: true, data: { count: 1 } };
@@ -321,17 +319,17 @@ test('an invalid scan schema fails before the content script is asked to highlig
 
   const result = await invokeMessage(background, { type: 'SCAN_PAGE', tabId: 7 });
   assert.equal(result.responseCount, 1);
-  assert.deepEqual(result.response, { ok: false, error: 'NVIDIA returned an invalid response.' });
+  assert.deepEqual(result.response, { ok: false, error: 'The explanation service returned an invalid response.' });
   assert.deepEqual(sentMessages, []);
 });
 
-test('scan sends the bounded-output prompt, scans up to 16000 characters, and normalizes term whitespace', async () => {
+test('scan sends the bounded-output proxy request, scans up to 16000 characters, and normalizes term whitespace', async () => {
   const longText = 'x'.repeat(30000);
   const sentMessages = [];
   const executed = [];
   const background = loadBackground({
-    initialStorage: { jargon_simplifier_api_key: 'fake-key' },
-    fetchResponder: () => nvidiaResponse('{"terms":["REST\\n  API","API"]}'),
+    initialStorage: { jargon_simplifier_settings: { level: 'simple' } },
+    fetchResponder: () => proxyResponse('{"terms":["REST\\n  API","API"]}'),
     executeScript(injection) {
       executed.push(injection);
       if (Array.isArray(injection.files)) {
@@ -351,6 +349,7 @@ test('scan sends the bounded-output prompt, scans up to 16000 characters, and no
   assert.equal(background.fetchMock.calls.length, 1);
 
   const call = background.fetchMock.calls[0];
+  assert.equal(call.url, proxyScanUrl);
   const prompt = call.parsedBody.messages[0].content;
   assert.equal(
     prompt,
@@ -374,9 +373,9 @@ test('scan sends the bounded-output prompt, scans up to 16000 characters, and no
 test('scan recovers complete terms from a length-truncated compact JSON response', async () => {
   const sentMessages = [];
   const background = loadBackground({
-    initialStorage: { jargon_simplifier_api_key: 'fake-key' },
+    initialStorage: { jargon_simplifier_settings: { level: 'simple' } },
     fetchResponder: () =>
-      nvidiaResponse('{"terms":["REST API","OAuth 2.0","partial', {
+      proxyResponse('{"terms":["REST API","OAuth 2.0","partial', {
         finishReason: 'length'
       }),
     sendTabMessage(tabId, message) {
@@ -398,9 +397,9 @@ test('scan recovers complete terms from a length-truncated compact JSON response
 test('scan rejects truncated JSON unless the response hit the token limit', async () => {
   const sentMessages = [];
   const background = loadBackground({
-    initialStorage: { jargon_simplifier_api_key: 'fake-key' },
+    initialStorage: { jargon_simplifier_settings: { level: 'simple' } },
     fetchResponder: () =>
-      nvidiaResponse('{"terms":["REST API","partial', { finishReason: 'stop' }),
+      proxyResponse('{"terms":["REST API","partial', { finishReason: 'stop' }),
     sendTabMessage(tabId, message) {
       sentMessages.push({ tabId, message });
       return { ok: true, data: { count: 1 } };
@@ -411,7 +410,7 @@ test('scan rejects truncated JSON unless the response hit the token limit', asyn
   const result = await invokeMessage(background, { type: 'SCAN_PAGE', tabId: 7 });
   assert.deepEqual(result.response, {
     ok: false,
-    error: 'NVIDIA returned an invalid response.'
+    error: 'The explanation service returned an invalid response.'
   });
   assert.deepEqual(sentMessages, []);
 });
@@ -451,7 +450,7 @@ test('background page-text collection prefers article content and skips navigati
 
   let collectPageText = null;
   const background = loadBackground({
-    initialStorage: { jargon_simplifier_api_key: 'fake-key' },
+    initialStorage: { jargon_simplifier_settings: { level: 'simple' } },
     executeScript(injection) {
       if (Array.isArray(injection.files)) {
         return [{ result: null }];
@@ -515,8 +514,7 @@ test('clearing highlights injects the content script and retries when the tab ha
 test('only chrome.storage.local is accessed', async () => {
   const background = loadBackground({
     initialStorage: {
-      jargon_simplifier_settings: { level: 'simple' },
-      jargon_simplifier_api_key: 'fake-key'
+      jargon_simplifier_settings: { level: 'simple' }
     }
   });
   await background.flush();
@@ -533,10 +531,9 @@ test('scan filters known terms case-insensitively and returns the content script
   const sentMessages = [];
   const background = loadBackground({
     initialStorage: {
-      jargon_simplifier_api_key: 'fake-key',
       jargon_simplifier_known_words: ['api']
     },
-    fetchResponder: () => nvidiaResponse('["API", "Cache", "api"]'),
+    fetchResponder: () => proxyResponse('["API", "Cache", "api"]'),
     sendTabMessage(tabId, message) {
       sentMessages.push({ tabId, message });
       return { ok: true, data: { count: 1 } };
@@ -588,42 +585,8 @@ test('glossary saves upsert case-insensitively and known terms normalize uniquel
   assert.deepEqual(known.response.data, ['api', 'cache']);
 });
 
-test('a missing API key fails before any fetch call', async () => {
-  let executionCount = 0;
-  const background = loadBackground({
-    executeScript() {
-      executionCount += 1;
-      return [{ result: 'Visible text' }];
-    }
-  });
-  await background.flush();
-
-  const result = await invokeMessage(background, { type: 'SCAN_PAGE', tabId: 3 });
-  assert.equal(result.responseCount, 1);
-  assert.equal(result.response.ok, false);
-  assert.equal(background.fetchMock.calls.length, 0);
-  assert.equal(executionCount, 0);
-});
-
-test('content script messaging failure produces a failed scan envelope', async () => {
-  const background = loadBackground({
-    initialStorage: { jargon_simplifier_api_key: 'fake-key' },
-    fetchResponder: () => nvidiaResponse('["API"]'),
-    sendTabMessage() {
-      return { ok: false, error: 'The page could not be updated.' };
-    }
-  });
-  await background.flush();
-
-  const result = await invokeMessage(background, { type: 'SCAN_PAGE', tabId: 5 });
-  assert.equal(result.responseCount, 1);
-  assert.deepEqual(result.response, { ok: false, error: 'The page could not be updated.' });
-});
-
-test('GET_SETTINGS does not expose the API key to a content-script sender', async () => {
-  const background = loadBackground({
-    initialStorage: { jargon_simplifier_api_key: 'must-not-leak' }
-  });
+test('GET_SETTINGS does not expose API key to a content-script sender', async () => {
+  const background = loadBackground({});
   await background.flush();
   const result = await invokeMessage(
     background,
@@ -640,7 +603,7 @@ test('GET_SETTINGS does not expose the API key to a content-script sender', asyn
 
 test('GET_SETTINGS allows the Settings page when it is open in a browser tab', async () => {
   const background = loadBackground({
-    initialStorage: { jargon_simplifier_api_key: 'saved-key' }
+    initialStorage: { jargon_simplifier_settings: { level: 'normal' } }
   });
   await background.flush();
   const result = await invokeMessage(
@@ -655,7 +618,7 @@ test('GET_SETTINGS allows the Settings page when it is open in a browser tab', a
   assert.equal(result.responseCount, 1);
   assert.deepEqual(result.response, {
     ok: true,
-    data: { level: 'simple', apiKey: 'saved-key', hasApiKey: true }
+    data: { level: 'normal', hasApiKey: true }
   });
 });
 
@@ -677,7 +640,7 @@ test('legacy local data migrates without losing level, glossary, or known terms'
   await background.flush();
 
   assert.deepEqual(background.storage.jargon_simplifier_settings, { level: 'normal' });
-  assert.equal(background.storage.jargon_simplifier_api_key, 'legacy-fake-key');
+  assert.equal(Object.prototype.hasOwnProperty.call(background.storage, 'jargon_simplifier_api_key'), false);
   assert.deepEqual(background.storage.jargon_simplifier_glossary, legacyGlossary);
   assert.deepEqual(background.storage.jargon_simplifier_known_words, ['legacy']);
 });

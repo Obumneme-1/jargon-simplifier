@@ -81,37 +81,28 @@ async function startFixtureServer(dir) {
     const extensionId = match[1];
     const extensionOrigin = `chrome-extension://${extensionId}`;
 
-    // Intercept every NVIDIA request; record anything that tries to escape.
-    await context.route(nvidiaUrl + '**', nvidia.handler);
+    const proxyUrl = 'https://jargon-simplifier-proxy.obumneme-1.workers.dev';
+
+    // Intercept every proxy request; record anything that tries to escape.
+    await context.route(proxyUrl + '**', nvidia.handler);
     const badRequests = [];
     context.on('request', (request) => {
-      if (request.url().includes('integrate.api.nvidia.com') && !request.url().startsWith(nvidiaUrl)) {
+      if (request.url().includes('jargon-simplifier-proxy') && !request.url().startsWith(proxyUrl)) {
         badRequests.push(request.url());
       }
     });
 
-    // ---------- 1. Settings: save a fake key, choose a level, test connection ----------
+    // ---------- 1. Settings: choose a level, test connection ----------
     const settingsPage = await context.newPage();
     await settingsPage.goto(`${extensionOrigin}/settings/settings.html`, {
       waitUntil: 'domcontentloaded'
     });
-    await settingsPage.fill('input#apiKey', 'fake-e2e-key-12345');
     await settingsPage.selectOption('select#explanationLevel', 'simple');
     await settingsPage.click('button#save-settings-btn');
     await settingsPage.waitForFunction(() => {
       const el = document.querySelector('#settings-status');
       return el && el.textContent === 'Settings saved.';
     });
-    assert.equal(
-      await settingsPage.inputValue('input#apiKey'),
-      'fake-e2e-key-12345',
-      'Saved API key should stay masked in the field instead of disappearing'
-    );
-    assert.match(
-      await settingsPage.textContent('#api-key-state'),
-      /saved/i,
-      'Settings should show that the API key is saved'
-    );
     await settingsPage.click('button#test-connection-btn');
     await settingsPage.waitForFunction(() => {
       const el = document.querySelector('#settings-status');
@@ -247,18 +238,13 @@ async function startFixtureServer(dir) {
       waitUntil: 'domcontentloaded'
     });
     await settingsPage2.waitForFunction(() => {
-      const el = document.querySelector('#api-key-state');
-      return el && /saved/i.test(el.textContent);
+      const el = document.querySelector('#settings-status');
+      return el && el.textContent === 'Settings loaded.';
     });
-    assert.equal(
-      await settingsPage2.inputValue('input#apiKey'),
-      '',
-      'Stored API key must not be echoed back after reopening settings'
-    );
 
     const getSettings = await settingsPage2.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_SETTINGS' }));
     assert.equal(getSettings.ok, true, 'GET_SETTINGS must succeed after reload');
-    assert.equal(getSettings.data.hasApiKey, true, 'The API key must persist after reload');
+    assert.equal(getSettings.data.hasApiKey, true, 'The service is configured');
     assert.equal(getSettings.data.level, 'simple', 'The explanation level must persist after reload');
 
     const glossary = await settingsPage2.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_GLOSSARY' }));
@@ -319,18 +305,18 @@ async function startFixtureServer(dir) {
       0,
       'No unmatched NVIDIA-origin request may leave the browser: ' + JSON.stringify(badRequests)
     );
-    const nvidiaCalls = nvidia.calls.filter((call) => call.url === nvidiaUrl);
-    assert.ok(nvidiaCalls.length > 0, 'Expected NVIDIA requests to have been intercepted by the mock');
-    for (const call of nvidiaCalls) {
+    const proxyCalls = nvidia.calls.filter((call) => call.url === proxyUrl);
+    assert.ok(proxyCalls.length > 0, 'Expected proxy requests to have been intercepted by the mock');
+    for (const call of proxyCalls) {
       if (call.workerUrl) {
         assert.ok(
           call.workerUrl.endsWith('/background/background.js'),
-          'Every NVIDIA request must originate from the background service worker: ' + call.workerUrl
+          'Every proxy request must originate from the background service worker: ' + call.workerUrl
         );
       }
     }
-    const chatCall = nvidiaCalls.find((call) => call.postData && call.postData.includes('"Term:"'));
-    assert.ok(chatCall, 'Expected at least one explanation-style NVIDIA call');
+    const chatCall = proxyCalls.find((call) => call.postData && call.postData.includes('"Term:"'));
+    assert.ok(chatCall, 'Expected at least one explanation-style proxy call');
     const body = JSON.parse(chatCall.postData);
     assert.equal(body.model, 'nvidia/nemotron-3.5-super-vl-120b-a12b');
     assert.equal(body.temperature, 0.3);

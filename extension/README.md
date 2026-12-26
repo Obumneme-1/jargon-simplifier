@@ -7,52 +7,42 @@ A Chrome extension that helps beginners understand technical documentation by un
 - **Scan & Highlight**: Click the extension button on any page to underline technical terms instantly
 - **Plain Explanations**: Click any highlighted word for a simple explanation and a real-life comparison
 - **Build Your Glossary**: Every word you look up is saved automatically. Review anytime, mark words as "I know this"
-- **Your AI, Your Data**: Use any OpenAI-compatible API (NVIDIA, OpenAI, local models like Ollama/LM Studio). Everything stays in your browser
+- **No Setup Required**: The extension works immediately after installation — no API keys or settings needed
 - **Three Explanation Levels**: Very Simple, Simple, Normal - choose what works for you
 - **No Tracking**: All data stored locally in your browser. No external servers, no analytics
 
 ## Installation
+
+### One-Click Install
+
+1. Open the extension link in Chrome.
+2. Click **Add to Chrome**.
+3. Open any technical page and click the extension icon → **Scan this page**.
 
 ### From Source (Developer Mode)
 
 1. Open Chrome and go to `chrome://extensions/`
 2. Enable **Developer mode** (toggle in top right)
 3. Click **Load unpacked**
-4. Select the `extension` folder (the one containing `manifest.json`)
-
-### First Time Setup
-
-1. Click the extension icon in your toolbar
-2. Click **"Open Settings"** (or right-click the icon → Options)
-3. Configure your AI service:
-   - **API Endpoint**: Default is `https://integrate.api.nvidia.com/v1` (NVIDIA's OpenAI-compatible endpoint)
-   - **Model Name**: Enter your model (e.g., `meta/llama-3.1-70b-instruct` for NVIDIA, `gpt-4o-mini` for OpenAI)
-   - **API Key**: Your API key from the provider
-   - **Explanation Level**: Choose Very Simple, Simple, or Normal
-4. Click **Save Settings**
-5. (Optional) Click **Test Connection** to verify
+4. Select the `extension/extension` folder (the one containing `manifest.json`)
 
 ## Usage
 
 1. Navigate to any technical documentation page
 2. Click the Jargon Simplifier extension icon
-3. Click **"Scan Page for Jargon"**
+3. Click **"Scan this page"**
 4. Technical terms will be underlined with a wavy purple line
 5. Click any underlined word to see:
-   - Plain-language explanation
-   - Real-life comparison/analogy
-   - "I know this" button to stop highlighting that word
+    - Plain-language explanation
+    - Real-life comparison/analogy
+    - "I know this" button to stop highlighting that word
 6. All looked-up words are saved to your **Glossary** (accessible from the popup or settings)
 
-## Supported AI Services
+## Supported Explanation Levels
 
-Any OpenAI-compatible Chat Completions API:
-- **NVIDIA NIM** (default): `https://integrate.api.nvidia.com/v1`
-- **OpenAI**: `https://api.openai.com/v1`
-- **Azure OpenAI**: `https://{resource}.openai.azure.com/openai/deployments/{deployment}`
-- **Ollama** (local): `http://localhost:11434/v1`
-- **LM Studio** (local): `http://localhost:1234/v1`
-- **Any other OpenAI-compatible endpoint**
+- **Very simple**: Shortest explanations for early readers
+- **Simple**: Clear everyday language (default)
+- **Normal**: Plain but more detailed
 
 ## Keyboard Shortcuts
 
@@ -62,14 +52,26 @@ Any OpenAI-compatible Chat Completions API:
 
 ## Data Privacy
 
-- All settings, API keys, glossary entries, and known words are stored in `chrome.storage.local`
-- Data never leaves your browser
-- API keys are only sent to your configured AI endpoint
-- No analytics, no tracking, no external servers
+- All settings, glossary entries, and known words are stored in `chrome.storage.local`
+- Page text is sent to the explanation service only when you explicitly scan or request an explanation
+- No API keys are stored in the extension
+- No analytics, no tracking, no external servers beyond the explanation service
 
 ## Testing
 
-Open `test-runner.html` in a browser to run the test suite with mocked AI responses (no API key needed).
+Run the unit tests:
+
+```bash
+cd extension
+npm test
+```
+
+Run end-to-end tests against real Chrome (requires installed Google Chrome):
+
+```bash
+cd extension
+npm run test:e2e
+```
 
 ## Project Structure
 
@@ -87,14 +89,14 @@ extension/
 │   ├── settings.html/js/css      # Options page
 ├── glossary/
 │   ├── glossary.html/js/css      # Glossary page
-├── shared/
-│   ├── storage.js                # Chrome storage wrapper
-│   ├── ai-client.js              # OpenAI-compatible API client
-│   ├── jargon-detector.js        # DOM text processing
-│   └── explanation-box.js        # Explanation UI component
+├── welcome/
+│   ├── welcome.html/js/css       # Welcome page
+├── build.js                      # Builds and validates the artifact
 └── tests/
-    ├── mocks.js                  # Fake AI responses
-    └── extension.test.js         # Test suite
+    ├── background.test.cjs       # Background service worker tests
+    ├── content.test.cjs          # Content script tests
+    ├── static.test.cjs           # Artifact validation tests
+    └── e2e/                      # End-to-end Playwright tests
 ```
 
 ## Development
@@ -107,27 +109,6 @@ node build.js
 ```
 
 Then reload the extension in `chrome://extensions/`
-
-### Running Tests
-
-Open `extension/test-runner.html` in a browser tab and click "Run Tests"
-
-## Troubleshooting
-
-**"API key and model required"**
-- Open Settings and enter your API key and model name
-
-**"Cannot run on this page"**
-- Extension doesn't work on `chrome://` pages, Chrome Web Store, or PDFs
-
-**No words highlighted**
-- Try a different page with more technical content
-- Check that your API key is valid (use Test Connection)
-- Some pages may have content in iframes (not supported)
-
-**Explanation box doesn't appear**
-- Click the underlined word directly
-- Make sure you're not in an input field
 
 ## License
 

@@ -9,7 +9,7 @@
     "scripting"
   ],
   "host_permissions": [
-    "https://integrate.api.nvidia.com/*",
+    "https://jargon-simplifier-proxy.clintonmadu800.workers.dev/*",
     "<all_urls>"
   ],
   "background": {
@@ -36,6 +36,6 @@
     }
   ],
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' https://integrate.api.nvidia.com"
+    "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' https://jargon-simplifier-proxy.clintonmadu800.workers.dev"
   }
 }

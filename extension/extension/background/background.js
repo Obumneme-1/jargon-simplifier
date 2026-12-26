@@ -1,9 +1,9 @@
 (() => {
   'use strict';
 
-  const NVIDIA_CHAT_COMPLETIONS_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
-  const NVIDIA_MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
-  const NVIDIA_TEMPERATURE = 0.3;
+  const PROXY_SCAN_URL = 'https://jargon-simplifier-proxy.clintonmadu800.workers.dev/scan';
+  const PROXY_EXPLAIN_URL = 'https://jargon-simplifier-proxy.clintonmadu800.workers.dev/explain';
+  const PROXY_TEST_URL = 'https://jargon-simplifier-proxy.clintonmadu800.workers.dev/test';
   const REQUEST_TIMEOUT_MS = 25000;
   const MAX_SCAN_TEXT_LENGTH = 16000;
   const MAX_CONTEXT_LENGTH = 400;
@@ -16,7 +16,6 @@
 
   const STORAGE_KEYS = Object.freeze({
     settings: 'jargon_simplifier_settings',
-    apiKey: 'jargon_simplifier_api_key',
     glossary: 'jargon_simplifier_glossary',
     knownWords: 'jargon_simplifier_known_words'
   });
@@ -25,7 +24,7 @@
   const DEFAULT_LEVEL = 'simple';
   const INVALID_REQUEST_MESSAGE = 'Invalid request.';
   const UNKNOWN_TYPE_MESSAGE = 'Unknown message type.';
-  const INVALID_NVIDIA_RESPONSE_MESSAGE = 'NVIDIA returned an invalid response.';
+  const INVALID_PROXY_RESPONSE_MESSAGE = 'The explanation service returned an invalid response.';
   const JSON_RESPONSE_FORMAT = Object.freeze({ type: 'json_object' });
 
   let storageMutationQueue = Promise.resolve();
@@ -125,14 +124,12 @@
       throw new RequestError(INVALID_REQUEST_MESSAGE);
     }
 
-    const items = await storageGet([STORAGE_KEYS.settings, STORAGE_KEYS.apiKey]);
+    const items = await storageGet([STORAGE_KEYS.settings]);
     const settings = normalizeSettings(items[STORAGE_KEYS.settings]);
-    const apiKey = normalizeApiKey(items[STORAGE_KEYS.apiKey]);
 
     return {
       level: settings.level,
-      apiKey,
-      hasApiKey: Boolean(apiKey)
+      hasApiKey: true
     };
   }
 
@@ -140,33 +137,15 @@
     if (!VALID_LEVELS.includes(message.level)) {
       throw new RequestError(INVALID_REQUEST_MESSAGE);
     }
-    const hasApiKeyField = Object.prototype.hasOwnProperty.call(message, 'apiKey');
-    if (hasApiKeyField && typeof message.apiKey !== 'string') {
-      throw new RequestError(INVALID_REQUEST_MESSAGE);
-    }
-
-    const level = message.level;
-    let existingApiKey = '';
-    if (!hasApiKeyField) {
-      const existing = await storageGet([STORAGE_KEYS.apiKey]);
-      existingApiKey = normalizeApiKey(existing[STORAGE_KEYS.apiKey]);
-    }
 
     const updates = {
-      [STORAGE_KEYS.settings]: { level }
+      [STORAGE_KEYS.settings]: { level: message.level }
     };
-    if (hasApiKeyField) {
-      updates[STORAGE_KEYS.apiKey] = message.apiKey.trim();
-    }
 
     await storageSet(updates);
     explanationCache.clear();
 
-    const effectiveApiKey = hasApiKeyField
-      ? updates[STORAGE_KEYS.apiKey]
-      : existingApiKey;
-
-    return { level, hasApiKey: Boolean(effectiveApiKey) };
+    return { level: message.level, hasApiKey: true };
   }
 
   async function scanPage(message) {
@@ -179,14 +158,9 @@
 
   async function performScan(tabId) {
     const items = await storageGet([
-      STORAGE_KEYS.apiKey,
       STORAGE_KEYS.knownWords,
       STORAGE_KEYS.settings
     ]);
-    const apiKey = normalizeApiKey(items[STORAGE_KEYS.apiKey]);
-    if (!apiKey) {
-      throw new RequestError('An API key is required. Open Settings to add one.');
-    }
 
     try {
       await executeScript({
@@ -214,8 +188,8 @@
     }
 
     const settings = normalizeSettings(items[STORAGE_KEYS.settings]);
-    const scanResponse = await callNvidiaAPI(
-      apiKey,
+    const scanResponse = await callProxyApi(
+      PROXY_SCAN_URL,
       buildScanMessages(pageText.slice(0, MAX_SCAN_TEXT_LENGTH), settings.level),
       {
         maxTokens: SCAN_MAX_TOKENS,
@@ -304,7 +278,6 @@
 
     const context = (message.context || '').slice(0, MAX_CONTEXT_LENGTH);
     const items = await storageGet([
-      STORAGE_KEYS.apiKey,
       STORAGE_KEYS.settings,
       STORAGE_KEYS.glossary
     ]);
@@ -342,13 +315,8 @@
         return savedResult;
       }
 
-      const apiKey = normalizeApiKey(items[STORAGE_KEYS.apiKey]);
-      if (!apiKey) {
-        throw new RequestError('An API key is required. Open Settings to add one.');
-      }
-
-      const explanationResponse = await callNvidiaAPI(
-        apiKey,
+      const explanationResponse = await callProxyApi(
+        PROXY_EXPLAIN_URL,
         buildExplanationMessages(word, context, settings.level),
         {
           maxTokens: EXPLANATION_MAX_TOKENS,
@@ -462,28 +430,16 @@
     }
 
     connectionTestInFlight = (async () => {
-      const items = await storageGet([STORAGE_KEYS.apiKey]);
-      const apiKey = normalizeApiKey(items[STORAGE_KEYS.apiKey]);
-      if (!apiKey) {
-        throw new RequestError('An API key is required. Open Settings to add one.');
-      }
-
-      const testResponse = await callNvidiaAPI(
-        apiKey,
+      const testResponse = await callProxyApi(
+        PROXY_TEST_URL,
         [
-          {
-            role: 'system',
-            content: 'Reply with the single word OK.'
-          },
-          {
-            role: 'user',
-            content: 'Connection test.'
-          }
+          { role: 'system', content: 'Reply with the single word OK.' },
+          { role: 'user', content: 'Connection test.' }
         ],
         { maxTokens: TEST_MAX_TOKENS }
       );
       if (!testResponse.content.trim()) {
-        throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
+        throw new RequestError(INVALID_PROXY_RESPONSE_MESSAGE);
       }
       return { valid: true };
     })();
@@ -507,11 +463,11 @@
     return promise;
   }
 
-  async function callNvidiaAPI(apiKey, messages, options = {}) {
+  async function callProxyApi(proxyUrl, messages, options = {}) {
     const requestBody = {
-      model: NVIDIA_MODEL,
+      model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
       messages,
-      temperature: NVIDIA_TEMPERATURE,
+      temperature: 0.3,
       max_tokens: options.maxTokens || EXPLANATION_MAX_TOKENS,
       chat_template_kwargs: { enable_thinking: false },
       stream: false
@@ -526,25 +482,24 @@
     try {
       let response;
       try {
-        response = await fetch(NVIDIA_CHAT_COMPLETIONS_URL, {
+        response = await fetch(proxyUrl, {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${apiKey.trim()}`
+            'Content-Type': 'application/json'
           },
           body: JSON.stringify(requestBody),
           signal: controller.signal
         });
       } catch (error) {
         if (error && error.name === 'AbortError') {
-          throw new RequestError('NVIDIA request timed out.');
+          throw new RequestError('The explanation service timed out.');
         }
-        throw new RequestError('NVIDIA request failed.');
+        throw new RequestError('The explanation service could not be reached.');
       }
 
       if (!response || !response.ok) {
         const status = response && Number.isInteger(response.status) ? response.status : 0;
-        throw new RequestError(`NVIDIA request failed with HTTP ${status}.`);
+        throw new RequestError(`The explanation service failed with HTTP ${status}.`);
       }
 
       let payload;
@@ -552,23 +507,22 @@
         payload = await response.json();
       } catch (error) {
         if (error && error.name === 'AbortError') {
-          throw new RequestError('NVIDIA request timed out.');
+          throw new RequestError('The explanation service timed out.');
         }
-        throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
+        throw new RequestError('The explanation service returned an invalid response.');
       }
 
       const content =
         payload &&
-        payload.choices &&
-        payload.choices[0] &&
-        payload.choices[0].message &&
-        payload.choices[0].message.content;
-      if (typeof content !== 'string') {
-        throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
+        typeof payload.content === 'string'
+          ? payload.content
+          : null;
+      if (content === null) {
+        throw new RequestError('The explanation service returned an invalid response.');
       }
       const finishReason =
-        payload.choices[0] && typeof payload.choices[0].finish_reason === 'string'
-          ? payload.choices[0].finish_reason
+        payload && typeof payload.finishReason === 'string'
+          ? payload.finishReason
           : '';
       return { content, finishReason };
     } finally {
@@ -625,13 +579,13 @@
     if (fenced) {
       jsonText = fenced[1].trim();
     } else if (jsonText.includes('```')) {
-      throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
+      throw new RequestError(INVALID_PROXY_RESPONSE_MESSAGE);
     }
 
     try {
       return JSON.parse(jsonText);
     } catch (error) {
-      throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
+      throw new RequestError(INVALID_PROXY_RESPONSE_MESSAGE);
     }
   }
 
@@ -644,7 +598,7 @@
       } else if (isPlainObject(parsed) && Array.isArray(parsed.terms)) {
         rawTerms = parsed.terms;
       } else {
-        throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
+        throw new RequestError(INVALID_PROXY_RESPONSE_MESSAGE);
       }
     } catch (error) {
       if (!options.allowPartial) {
@@ -716,18 +670,18 @@
 
   function normalizeScanTerms(rawTerms) {
     if (!Array.isArray(rawTerms) || rawTerms.length > MAX_SCAN_TERMS) {
-      throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
+      throw new RequestError(INVALID_PROXY_RESPONSE_MESSAGE);
     }
 
     const uniqueTerms = [];
     const seen = new Set();
     for (const term of rawTerms) {
       if (typeof term !== 'string') {
-        throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
+        throw new RequestError(INVALID_PROXY_RESPONSE_MESSAGE);
       }
       const normalized = term.trim().replace(/\s+/g, ' ');
       if (!normalized || normalized.length > MAX_TERM_LENGTH) {
-        throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
+        throw new RequestError(INVALID_PROXY_RESPONSE_MESSAGE);
       }
       const key = normalized.toLowerCase();
       if (!seen.has(key)) {
@@ -741,7 +695,7 @@
   function parseExplanation(content) {
     const parsed = parseJsonContent(content);
     if (!isPlainObject(parsed)) {
-      throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
+      throw new RequestError(INVALID_PROXY_RESPONSE_MESSAGE);
     }
     if (
       typeof parsed.explanation !== 'string' ||
@@ -749,7 +703,7 @@
       typeof parsed.comparison !== 'string' ||
       !parsed.comparison.trim()
     ) {
-      throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
+      throw new RequestError(INVALID_PROXY_RESPONSE_MESSAGE);
     }
 
     const explanation = parsed.explanation.trim();
@@ -758,7 +712,7 @@
       explanation.length > MAX_EXPLANATION_LENGTH ||
       comparison.length > MAX_EXPLANATION_LENGTH
     ) {
-      throw new RequestError(INVALID_NVIDIA_RESPONSE_MESSAGE);
+      throw new RequestError(INVALID_PROXY_RESPONSE_MESSAGE);
     }
 
     return { explanation, comparison };
@@ -775,10 +729,6 @@
       return { level: value.explanationLevel };
     }
     return { level: DEFAULT_LEVEL };
-  }
-
-  function normalizeApiKey(value) {
-    return typeof value === 'string' ? value.trim() : '';
   }
 
   function normalizeKnownWords(value) {
@@ -815,12 +765,6 @@
     const rawSettings = items[STORAGE_KEYS.settings];
     const settings = normalizeSettings(rawSettings);
     const rawSettingsObject = isPlainObject(rawSettings) ? rawSettings : {};
-    const legacyApiKey = normalizeApiKey(rawSettingsObject.apiKey);
-    const hasStoredApiKey = Object.prototype.hasOwnProperty.call(items, STORAGE_KEYS.apiKey);
-
-    if (!hasStoredApiKey && legacyApiKey) {
-      await storageSet({ [STORAGE_KEYS.apiKey]: legacyApiKey });
-    }
 
     const writes = {};
     const settingsHasExtraFields =
@@ -830,9 +774,6 @@
       writes[STORAGE_KEYS.settings] = { level: settings.level };
     }
 
-    if (!hasStoredApiKey && !legacyApiKey) {
-      writes[STORAGE_KEYS.apiKey] = '';
-    }
     if (!Object.prototype.hasOwnProperty.call(items, STORAGE_KEYS.glossary)) {
       writes[STORAGE_KEYS.glossary] = [];
     }

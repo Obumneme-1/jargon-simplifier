@@ -12,39 +12,10 @@
       <header class="settings-header">
         <p class="eyebrow">Jargon Simplifier</p>
         <h1>Settings</h1>
-        <p>Connect the extension to NVIDIA and choose how clearly terms are explained.</p>
+        <p>Choose how clearly terms are explained.</p>
       </header>
 
-      <section class="settings-card" aria-labelledby="provider-title">
-        <h2 id="provider-title">AI provider</h2>
-        <dl class="provider-details">
-          <div>
-            <dt>Provider</dt>
-            <dd>NVIDIA</dd>
-          </div>
-          <div>
-            <dt>Endpoint</dt>
-            <dd><code>https://integrate.api.nvidia.com/v1/chat/completions</code></dd>
-          </div>
-          <div>
-            <dt>Model</dt>
-            <dd><code>nvidia/nemotron-3.5-super-vl-120b-a12b</code></dd>
-          </div>
-        </dl>
-        <p class="field-help">The provider, endpoint, and model are fixed so every request uses the same fast, well-behaved NVIDIA model.</p>
-      </section>
-
       <form id="settings-form" class="settings-card">
-        <h2>API key</h2>
-        <p class="field-help">Your key is stored only in this browser's extension-local storage. It is never displayed again after saving.</p>
-        <label class="field-label" for="apiKey">API key</label>
-        <input id="apiKey" name="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your NVIDIA API key">
-        <p id="api-key-state" class="field-help" role="status">Checking saved API key…</p>
-        <div class="button-row">
-          <button id="save-settings-btn" class="primary-button" type="submit">Save API key</button>
-          <button id="remove-key-btn" class="secondary-button" type="button">Remove API key</button>
-        </div>
-
         <h2>Explanation level</h2>
         <label class="field-label" for="explanationLevel">How plain should explanations be?</label>
         <select id="explanationLevel" name="explanationLevel">
@@ -55,14 +26,15 @@
         <p class="field-help">Very simple: shortest explanations for early readers. Simple: clear everyday language (default). Normal: plain but more detailed.</p>
 
         <div class="button-row">
-          <button id="test-connection-btn" class="secondary-button" type="button">Test connection to NVIDIA</button>
+          <button id="save-settings-btn" class="primary-button" type="submit">Save explanation level</button>
+          <button id="test-connection-btn" class="secondary-button" type="button">Test connection</button>
         </div>
         <p id="settings-status" class="settings-status" role="status"></p>
       </form>
 
       <section class="settings-card">
         <h2>Privacy and storage</h2>
-        <p>Settings, your API key, saved glossary entries, and known terms stay in <code>chrome.storage.local</code>. Page text is sent to NVIDIA only when you explicitly scan or request an explanation.</p>
+        <p>Settings, saved glossary entries, and known terms stay in <code>chrome.storage.local</code>. Page text is sent to the explanation service only when you explicitly scan or request an explanation.</p>
         <button id="open-glossary-btn" class="secondary-button" type="button">Open Glossary</button>
       </section>
     </main>

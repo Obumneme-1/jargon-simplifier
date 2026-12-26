@@ -52,7 +52,28 @@ function nvidiaResponse(content, options = {}) {
   };
 }
 
+function proxyResponse(content, options = {}) {
+  const status = options.status || 200;
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    async json() {
+      if (options.invalidJson) {
+        throw new SyntaxError('Unexpected token');
+      }
+      if (options.payload !== undefined) {
+        return options.payload;
+      }
+      return {
+        content,
+        finishReason: options.finishReason || 'stop'
+      };
+    }
+  };
+}
+
 module.exports = {
   createFetchMock,
-  nvidiaResponse
+  nvidiaResponse,
+  proxyResponse
 };

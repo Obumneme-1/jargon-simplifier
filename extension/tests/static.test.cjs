@@ -42,7 +42,7 @@ test('artifact manifest has the exact MV3 permission boundary', () => {
   assert.equal(manifest.manifest_version, 3);
   assert.deepEqual(manifest.permissions, ['storage', 'activeTab', 'scripting']);
   assert.deepEqual(manifest.host_permissions, [
-    'https://integrate.api.nvidia.com/*',
+    'https://jargon-simplifier-proxy.clintonmadu800.workers.dev/*',
     '<all_urls>'
   ]);
   assert.equal(Object.prototype.hasOwnProperty.call(manifest, 'optional_host_permissions'), false);
@@ -53,7 +53,7 @@ test('artifact manifest has the exact MV3 permission boundary', () => {
   assert.equal(manifest.options_page, 'settings/settings.html');
   assert.match(manifest.content_security_policy.extension_pages, /script-src 'self'/);
   assert.match(manifest.content_security_policy.extension_pages, /object-src 'self'/);
-  assert.match(manifest.content_security_policy.extension_pages, /connect-src 'self' https:\/\/integrate\.api\.nvidia\.com/);
+  assert.match(manifest.content_security_policy.extension_pages, /connect-src 'self' https:\/\/jargon-simplifier-proxy\.clintonmadu800\.workers\.dev/);
 });
 
 test('declared service worker and content scripts exist', () => {
@@ -93,7 +93,7 @@ test('every production fetch call is confined to the background worker', () => {
     const fetchCount = (source.match(/\bfetch\s*\(/g) || []).length;
     if (javascriptFile === 'background/background.js') {
       assert.equal(fetchCount, 1);
-      assert.match(source, /https:\/\/integrate\.api\.nvidia\.com\/v1\/chat\/completions/);
+      assert.match(source, /https:\/\/jargon-simplifier-proxy\.clintonmadu800\.workers\.dev/);
     } else {
       assert.equal(fetchCount, 0, `${javascriptFile} must not contain fetch calls`);
     }
